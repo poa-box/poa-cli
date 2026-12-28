@@ -20,6 +20,19 @@ const IDENTITY_ABI = [
 ];
 const EXPECTED_DELEGATION_CODE = `0xef0100${EOA_DELEGATION.slice(2).toLowerCase()}`;
 
+// Verified production deployments from POP's reviewed live wallet-beacon
+// regression and finalized mainnet snapshots (2026-12-28, Arbitrum block
+// 537363974 and Gnosis block 50017127). Pin stable proxy/manager/beacon roots,
+// NOT a candidate implementation that has merely been staged in the registry.
+// A reviewed migration must update these pins; an indexer or override RPC must
+// never be able to redirect a mainnet username write to a different contract.
+const MAINNET_USERNAME_REGISTRIES: Readonly<Record<number, {registry:string; manager:string; beacon:string}>> = Object.freeze({
+  42161: {registry:'0x01A13c92321E9CA2C02577b92A4F8d2FDC4d8513', manager:'0xFF585Fae4A944cD173B19158C6FC5E08980b0815', beacon:'0xB513B866B8Fbf156C1c09C4bF178384A0C2B6b98'},
+  100: {registry:'0x55F72CEB09cBC1fAAED734b6505b99b0a1DFA1cA', manager:'0x794fD39e75140ee1545B1B022E5486B7c863789b', beacon:'0x4f2a9d4cB62BEfBA35dAC2D3dE32c55413C65BB6'},
+});
+const UAR_TYPE_ID = ethers.utils.id('UniversalAccountRegistry');
+const EIP1967_BEACON_SLOT = '0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50';
+
 export type AgentChain = ReturnType<typeof resolveNetworkConfig>;
 
 export function agentChain(chain?: number, allowExternal = false): AgentChain {
@@ -123,13 +136,67 @@ export function identityMetadata(input: { name: string; description?: string; ca
   };
 }
 
+function requireRegistryAddress(value: unknown): string {
+  if (typeof value !== 'string' || !ethers.utils.isAddress(value)
+      || ethers.utils.getAddress(value) === ethers.constants.AddressZero) {
+    throw new Error('UniversalAccountRegistry is unavailable on the username chain.');
+  }
+  return ethers.utils.getAddress(value);
+}
+
+function indexedRegistry(network: AgentChain, infra: InfrastructureAddresses): string {
+  const registryRows = infra.universalAccountRegistries ?? [];
+  const managerRows = infra.poaManagerContracts ?? [];
+  // Unlike a first-wins fallback, every supplied address must agree.
+  const supplied = [...registryRows.map(row => row.id),
+    ...managerRows.map(row => row.globalAccountRegistryProxy)]
+    .filter(value => value !== undefined && value !== null && value !== '');
+  const addresses = new Set(supplied.map(requireRegistryAddress));
+  if (!addresses.size) throw new Error('UniversalAccountRegistry is unavailable on the username chain.');
+  if (addresses.size !== 1) throw new Error('Indexed UniversalAccountRegistry addresses disagree; inspect deployment metadata before onboarding.');
+  const address = [...addresses][0];
+  const pin = MAINNET_USERNAME_REGISTRIES[network.chainId];
+  if (pin && address !== ethers.utils.getAddress(pin.registry)) {
+    throw new Error('Indexed UniversalAccountRegistry does not match the pinned mainnet deployment.');
+  }
+  if (pin && managerRows.some(row => requireRegistryAddress(row.id) !== ethers.utils.getAddress(pin.manager))) {
+    throw new Error('Indexed PoaManager does not match the pinned mainnet deployment.');
+  }
+  return address;
+}
+
+async function verifyRegistryContract(chainId:number, provider:ethers.providers.Provider, registry:ethers.Contract): Promise<void> {
+  const address = requireRegistryAddress(registry.address);
+  if (registry.provider !== provider || await provider.getCode(address) === '0x') {
+    throw new Error('Username registry is not the verified contract on the selected username RPC.');
+  }
+  const pin = MAINNET_USERNAME_REGISTRIES[chainId];
+  if (!pin) return; // Legacy explicitly configured testnet retains indexed discovery/code checks.
+  if (address !== ethers.utils.getAddress(pin.registry)) {
+    throw new Error('UniversalAccountRegistry does not match the pinned mainnet deployment.');
+  }
+  const manager = createReadContract(pin.manager, 'PoaManager', provider);
+  const [managerCode, beaconCode, word, managerBeacon, owner] = await Promise.all([
+    provider.getCode(pin.manager), provider.getCode(pin.beacon),
+    provider.getStorageAt(address, EIP1967_BEACON_SLOT),
+    manager.getBeaconById(UAR_TYPE_ID), registry.owner(),
+  ]);
+  if (managerCode === '0x' || beaconCode === '0x'
+      || !/^0x0{24}[0-9a-fA-F]{40}$/.test(word)
+      || ethers.utils.getAddress('0x' + word.slice(26)) !== ethers.utils.getAddress(pin.beacon)
+      || !ethers.utils.isAddress(managerBeacon)
+      || ethers.utils.getAddress(managerBeacon) !== ethers.utils.getAddress(pin.beacon)
+      || !ethers.utils.isAddress(owner) || ethers.utils.getAddress(owner) !== ethers.utils.getAddress(pin.manager)) {
+    throw new Error('Pinned UniversalAccountRegistry beacon or owner does not match the selected mainnet RPC; stop and review the deployment.');
+  }
+}
+
 export async function lookupRegistry(network: AgentChain, provider: ethers.providers.Provider): Promise<ethers.Contract> {
   const infra = await query<InfrastructureAddresses>(FETCH_INFRASTRUCTURE_ADDRESSES, {}, network.chainId);
-  const raw = infra.universalAccountRegistries?.[0]?.id || infra.poaManagerContracts?.[0]?.globalAccountRegistryProxy;
-  if (!raw || !ethers.utils.isAddress(raw)) throw new Error('UniversalAccountRegistry is unavailable on the username chain.');
-  const address = ethers.utils.getAddress(raw);
-  if (await provider.getCode(address) === '0x') throw new Error('UniversalAccountRegistry has no runtime code at the indexed address.');
-  return createReadContract(address, 'UniversalAccountRegistry', provider);
+  const address = indexedRegistry(network, infra);
+  const registry = createReadContract(address, 'UniversalAccountRegistry', provider);
+  await verifyRegistryContract(network.chainId, provider, registry);
+  return registry;
 }
 
 /** Existing username is only successful when it is owned by this exact wallet. */
@@ -194,11 +261,7 @@ export async function checkUsernameRegistrationScope(
       || (await scope.provider.getNetwork()).chainId !== scope.usernameChain) {
     throw new Error('RPC_CHAIN_MISMATCH');
   }
-  if (registry.provider !== scope.provider || !ethers.utils.isAddress(registry.address)
-      || ethers.utils.getAddress(registry.address) === ethers.constants.AddressZero
-      || await scope.provider.getCode(registry.address) === '0x') {
-    throw new Error('Username registry is not the verified contract on the selected username RPC.');
-  }
+  await verifyRegistryContract(scope.usernameChain, scope.provider, registry);
   checkUsernameJournal(scope.usernameChain, address);
 }
 
@@ -215,7 +278,7 @@ export async function registerUsername(
     throw new Error('AGENT_ADDRESS_MISMATCH — username wallet/provider differs from the verified actor.');
   }
   const contract = createWriteContract(registry.address, 'UniversalAccountRegistry', signer);
-  const result = await executeTx(contract, 'registerAccount', [username]);
+  const result = await executeTx(contract, 'registerAccount', [username], {directOnly:true});
   requireTxSuccess(result);
   try {
     if (await usernameState(registry, signer.address, username) !== 'already_registered') {
@@ -249,7 +312,7 @@ export async function registerIdentity(
   if (count.gt(0)) return { agentId: 'already_registered', identityConfirmed: false };
   const cid = await pinJson(JSON.stringify(metadata));
   const uri = `https://ipfs.io/ipfs/${cid}`;
-  const result = await executeTx(registry.connect(signer), 'register', [uri]);
+  const result = await executeTx(registry.connect(signer), 'register', [uri], {directOnly:true});
   try { requireTxSuccess(result); } catch (error: any) {
     error.result = { ...error.result, registrationUri: uri,
       suggestion: (error.result?.suggestion || 'Inspect execution status before retrying.') + ` Public registration metadata was already pinned as ${cid}.` };

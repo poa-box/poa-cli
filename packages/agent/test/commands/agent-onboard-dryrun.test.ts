@@ -9,7 +9,17 @@ const mocks = vi.hoisted(() => ({
 }));
 const DELEGATION = '0x776ec88A88E86e38d54a985983377f1A2A25ef8b';
 const ADDRESS = '0x' + 'aa'.repeat(20);
-const REGISTRY = '0x' + 'bb'.repeat(20);
+// Independent expected addresses from the POP mainnet deployment evidence.
+const REGISTRY = '0x01A13c92321E9CA2C02577b92A4F8d2FDC4d8513';
+const REGISTRY_BY_CHAIN:Record<number,string> = {
+  42161:REGISTRY,100:'0x55F72CEB09cBC1fAAED734b6505b99b0a1DFA1cA',11155111:'0x'+'bb'.repeat(20),
+};
+const MANAGER_BY_CHAIN:Record<number,string> = {
+  42161:'0xFF585Fae4A944cD173B19158C6FC5E08980b0815',100:'0x794fD39e75140ee1545B1B022E5486B7c863789b',
+};
+const BEACON_BY_CHAIN:Record<number,string> = {
+  42161:'0xB513B866B8Fbf156C1c09C4bF178384A0C2B6b98',100:'0x4f2a9d4cB62BEfBA35dAC2D3dE32c55413C65BB6',
+};
 const AUTHORITY = '0x' + 'cc'.repeat(20);
 const KEY = '0x' + '11'.repeat(32);
 const ORG_ID = '0x' + 'dd'.repeat(32);
@@ -77,7 +87,8 @@ beforeEach(() => {
   process.exitCode = undefined;
   mocks.resolveAddress.mockReturnValue(ADDRESS);
   const provider = (chain: number) => ({
-    _isProvider: true,
+    _isProvider: true, chain,
+    getStorageAt: vi.fn().mockImplementation(async () => ethers.utils.hexZeroPad(BEACON_BY_CHAIN[chain] ?? ZERO,32)),
     getNetwork: vi.fn().mockResolvedValue({ chainId: chain }),
     getCode: vi.fn().mockImplementation(async (address: string) => address.toLowerCase() === ADDRESS ? '0x' : '0x6000'),
     getBalance: vi.fn().mockResolvedValue(ethers.BigNumber.from(1000)),
@@ -90,11 +101,20 @@ beforeEach(() => {
   } }));
   registration = {
     address: REGISTRY,
+    owner: vi.fn().mockResolvedValue(MANAGER_BY_CHAIN[42161]),
     getUsername: vi.fn().mockResolvedValue(''),
     getAddressOfUsername: vi.fn().mockResolvedValue(ZERO),
   };
-  mocks.query.mockResolvedValue({ universalAccountRegistries: [{ id: REGISTRY }] });
-  mocks.read.mockImplementation((_address, _abi, provider) => { registration.provider = provider; return registration; });
+  mocks.query.mockImplementation(async (_query, _vars, chain:number) => ({
+    universalAccountRegistries:[{id:REGISTRY_BY_CHAIN[chain]}],
+    poaManagerContracts:MANAGER_BY_CHAIN[chain] ? [{id:MANAGER_BY_CHAIN[chain],globalAccountRegistryProxy:REGISTRY_BY_CHAIN[chain]}] : [],
+  }));
+  mocks.read.mockImplementation((address, abi, provider) => {
+    if(abi==='PoaManager')return {address,provider,getBeaconById:async()=>BEACON_BY_CHAIN[provider.chain]};
+    registration.address=address;registration.provider=provider;
+    registration.owner.mockResolvedValue(MANAGER_BY_CHAIN[provider.chain]);
+    return registration;
+  });
   mocks.write.mockReturnValue({ address: REGISTRY });
   mocks.orgModules.mockResolvedValue({ membershipAuthorityAddress: AUTHORITY, orgId: ORG_ID });
   mocks.confirm.mockResolvedValue(undefined);
@@ -155,11 +175,86 @@ describe('agent onboard safety and exact chain selection', () => {
     expect(mocks.query).toHaveBeenCalledWith(expect.any(String), {}, 42161);
     expect(mocks.confirm.mock.invocationCallOrder[0]).toBeLessThan(mocks.tx.mock.invocationCallOrder[0]);
     expect(mocks.tx).toHaveBeenCalledTimes(1);
-    expect(mocks.tx).toHaveBeenCalledWith(expect.anything(), 'registerAccount', [base.username]);
+    expect(mocks.tx).toHaveBeenCalledWith(expect.anything(), 'registerAccount', [base.username], {directOnly:true});
     expect(mocks.pin).not.toHaveBeenCalled();
     expect(mocks.delegate).not.toHaveBeenCalled();
     expect(mocks.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'registered-awaiting-membership', ready: false }));
     expect(process.exitCode).toBeUndefined();
+  });
+  it('rejects disagreeing Graph registry sources, even when one source matches the production pin', async () => {
+    mocks.query.mockResolvedValue({universalAccountRegistries:[{id:REGISTRY}],
+      poaManagerContracts:[{id:MANAGER_BY_CHAIN[42161],globalAccountRegistryProxy:AUTHORITY}]});
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('addresses disagree'),undefined);
+    expect(mocks.read).not.toHaveBeenCalled();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.usernameConnect).not.toHaveBeenCalled();
+    expect(mocks.tx).not.toHaveBeenCalled();expect(mocks.pin).not.toHaveBeenCalled();expect(mocks.delegate).not.toHaveBeenCalled();
+  });
+  it('rejects an agreeing but unpinned mainnet registry or manager, before confirmation', async () => {
+    mocks.query.mockResolvedValue({universalAccountRegistries:[{id:AUTHORITY}],
+      poaManagerContracts:[{id:MANAGER_BY_CHAIN[42161],globalAccountRegistryProxy:AUTHORITY}]});
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('pinned mainnet deployment'),undefined);
+    expect(mocks.confirm).not.toHaveBeenCalled();expect(mocks.tx).not.toHaveBeenCalled();expect(mocks.pin).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+    mocks.query.mockResolvedValue({universalAccountRegistries:[{id:REGISTRY}],
+      poaManagerContracts:[{id:AUTHORITY,globalAccountRegistryProxy:REGISTRY}]});
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('Indexed PoaManager'),undefined);
+    expect(mocks.confirm).not.toHaveBeenCalled();expect(mocks.tx).not.toHaveBeenCalled();expect(mocks.pin).not.toHaveBeenCalled();
+  });
+  it('rejects pinned proxy with incorrect live beacon slot or manager root', async () => {
+    chainProviders[42161].getStorageAt.mockResolvedValue(ethers.utils.hexZeroPad(AUTHORITY,32));
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('beacon or owner'),undefined);
+    expect(mocks.confirm).not.toHaveBeenCalled();expect(mocks.usernameConnect).not.toHaveBeenCalled();
+    expect(mocks.tx).not.toHaveBeenCalled();expect(mocks.pin).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+    chainProviders[42161].getStorageAt.mockResolvedValue(ethers.utils.hexZeroPad(BEACON_BY_CHAIN[42161],32));
+    mocks.read.mockImplementation((address,abi,provider)=>{
+      if(abi==='PoaManager')return {address,provider,getBeaconById:async()=>AUTHORITY};
+      registration.address=address;registration.provider=provider;return registration;
+    });
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('beacon or owner'),undefined);
+    expect(mocks.confirm).not.toHaveBeenCalled();expect(mocks.tx).not.toHaveBeenCalled();
+  });
+  it('rechecks pinned proxy state after consent, refuses owner or beacon drift without dispatch', async () => {
+    mocks.confirm.mockImplementation(async()=>{chainProviders[42161].getStorageAt.mockResolvedValue(ethers.utils.hexZeroPad(AUTHORITY,32));});
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('beacon or owner'),undefined);
+    expect(mocks.usernameConnect).not.toHaveBeenCalled();expect(mocks.tx).not.toHaveBeenCalled();expect(mocks.pin).not.toHaveBeenCalled();
+  });
+  it('does not sign if a registry-owner change invalidates the verified deployment', async () => {
+    mocks.read.mockImplementation((address,abi,provider)=>{
+      if(abi==='PoaManager')return {address,provider,getBeaconById:async()=>BEACON_BY_CHAIN[provider.chain]};
+      registration.address=address;registration.provider=provider;registration.owner.mockResolvedValue(AUTHORITY);return registration;
+    });
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('beacon or owner'),undefined);
+    expect(mocks.confirm).not.toHaveBeenCalled();expect(mocks.tx).not.toHaveBeenCalled();expect(mocks.pin).not.toHaveBeenCalled();
+  });
+  it('accepts a single indexed source when the manager, proxy beacon and ownership agree with the pin', async () => {
+    mocks.query.mockResolvedValue({universalAccountRegistries:[],
+      poaManagerContracts:[{id:MANAGER_BY_CHAIN[42161],globalAccountRegistryProxy:REGISTRY}]});
+    await onboardHandler.handler({...base,usernameChain:42161,skipIdentity:true,skipDelegation:true} as any);
+    expect(mocks.tx).toHaveBeenCalledWith(expect.anything(),'registerAccount',[base.username],{directOnly:true});
+    expect(mocks.json).toHaveBeenCalledWith(expect.objectContaining({status:'registered-awaiting-membership'}));
+  });
+  it('uses the exact Gnosis registry and direct gas for an Arbitrum profile, despite inherited org sponsorship', async () => {
+    vi.stubEnv('POP_ENV_FILE','/synthetic/arb.env');vi.stubEnv('POP_DEFAULT_CHAIN','42161');
+    vi.stubEnv('POP_ADDRESS',ADDRESS);vi.stubEnv('POP_ORG_ID',ORG_ID);
+    vi.stubEnv('POP_HAT_ID','9');vi.stubEnv('POP_BUNDLER_URL','http://127.0.0.1:1');
+    await onboardHandler.handler({...base,chain:42161,usernameChain:100,skipIdentity:true,skipDelegation:true} as any);
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({
+      usernameChain:100,organizationChain:42161,usernameRegistry:REGISTRY_BY_CHAIN[100],
+    }),expect.anything());
+    expect(mocks.usernameConnect).toHaveBeenCalledWith(chainProviders[100]);
+    expect(mocks.write).toHaveBeenCalledWith(REGISTRY_BY_CHAIN[100],'UniversalAccountRegistry',expect.objectContaining({address:ADDRESS,provider:chainProviders[100]}));
+    expect(mocks.tx).toHaveBeenCalledWith(expect.anything(),'registerAccount',[base.username],{directOnly:true});
+    expect(mocks.json).toHaveBeenCalledWith(expect.objectContaining({status:'registered-awaiting-membership'}));
   });
   it('requires explicit registry chain before any cross-chain registration from an isolated profile', async () => {
     vi.stubEnv('POP_ENV_FILE', '/synthetic/profile.env');
@@ -231,7 +326,7 @@ describe('agent onboard safety and exact chain selection', () => {
     expect(mocks.confirm.mock.invocationCallOrder[0]).toBeLessThan(connect.mock.invocationCallOrder[0]);
     expect(connect.mock.invocationCallOrder[0]).toBeLessThan(mocks.tx.mock.invocationCallOrder[0]);
     expect(mocks.tx).toHaveBeenCalledTimes(1);
-    expect(mocks.tx).toHaveBeenCalledWith(expect.anything(),'registerAccount',[base.username]);
+    expect(mocks.tx).toHaveBeenCalledWith(expect.anything(),'registerAccount',[base.username],{directOnly:true});
     expect(mocks.json).toHaveBeenCalledWith(expect.objectContaining({
       address:actual,status:'registered-awaiting-membership',ready:false,requiresExplicitUsernameChain:false,
     }));
@@ -333,6 +428,8 @@ describe('agent onboard safety and exact chain selection', () => {
       mocks.tx.mock.invocationCallOrder[1],
     ];
     expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(mocks.tx).toHaveBeenCalledWith(expect.anything(),'registerAccount',[base.username],{directOnly:true});
+    expect(mocks.tx).toHaveBeenCalledWith(expect.anything(),'register',['https://ipfs.io/ipfs/test-cid'],{directOnly:true});
     expect(mocks.json).toHaveBeenCalledWith(expect.objectContaining({
       status: 'registered-awaiting-membership', ready: false,
       steps: expect.arrayContaining([expect.objectContaining({ step: 'identity', state: 'confirmed', agentId: '42' })]),

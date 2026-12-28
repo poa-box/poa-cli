@@ -133,9 +133,11 @@ RPCs during rehearsal. `POP_READONLY=1` blocks key creation and lifecycle writes
 Confirm the organization is authority-ready. Verify the selected wallet and
 native gas on the registry and organization chains separately. Allow only the
 required approved gas; no treasury funds, API credentials or compute purchase
-rights are required. Do not assume balances, network access, sponsorship or
-external registry availability. Real gas and metadata publication are separate
-from donated inference.
+rights are required. Username and optional ERC-8004 registrations use direct
+native gas, never an organization's inherited PaymasterHub sponsorship config
+(in particular, an organization on one chain cannot sponsor its actor's
+registration on a different chain). Do not assume balances or registry
+availability. Real gas and metadata publication are separate from donated inference.
 
 Run the same apply command without `--dry-run` only when these conditions
 are deliberately satisfied. The command now requests explicit confirmation for
@@ -153,7 +155,19 @@ ownership is read; no cross-chain signer is constructed.
 
 The live preflight binds the expected wallet, verifies selected RPC chain IDs,
 target organization authority code, username ownership, and requested identity/
-delegation readiness before writing. Each live step settles before the next.
+delegation readiness before writing. Both indexed username-registry sources must
+agree when present; neither can override the verified mainnet deployment. The
+current registry proxies are Arbitrum `0x01A13c92321E9CA2C02577b92A4F8d2FDC4d8513`
+and Gnosis `0x55F72CEB09cBC1fAAED734b6505b99b0a1DFA1cA`. These pins and their
+PoaManager/beacon roots were confirmed by the POP reviewed deployment source
+and read-only finalized block checks (Arbitrum 537363974, Gnosis 50017127).
+The selected RPC must report the same registry owner, manager root and EIP-1967
+beacon slot; these are checked again immediately before registry registration.
+A reviewed proxy/manager/beacon migration must update the pins. Staged
+implementation upgrades do not by themselves change a pin. Ordinary updater
+code still trusts the operator's RPC; this is not independent chain consensus
+verification. A fresh local chain with unrelated deployments must use the
+disposable-chain rehearsal rather than pretend to be a pinned mainnet. Each live step settles before the next.
 An existing exact username is reused; an unrelated username stops execution.
 Identity registration checks the registry and expected mint event. An ambiguous
 or failed send stops the sequence, with nonzero exit and recovery information.
