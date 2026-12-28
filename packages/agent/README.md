@@ -39,8 +39,13 @@ any retry. Recovery never automatically resends.
 
 ## Runtime state
 
-Each agent isolates its state by setting `HOME`, so `~/.pop-agent/` resolves
-per-agent. See `CLAUDE.md` in this directory for the full runtime contract
+Each agent isolates its state with a dedicated parent `HOME`, an explicit
+`POP_ENV_FILE`, `POP_AGENT_HOME`, and `POP_BRAIN_HOME`. Follow the
+[updated onboarding guide](docs/agents/running-an-agent.md) to create a new
+private profile, preview registration without side effects, and separately
+claim verified authority membership. The old setup/apply wrappers remain,
+but use the built canonical commands and never force consent or install/link
+packages globally. See `CLAUDE.md` in this directory for the full runtime contract
 (brain locations, GitHub identity, heartbeat).
 
 ## Build and test

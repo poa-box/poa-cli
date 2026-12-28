@@ -25,7 +25,7 @@ import { ethers } from 'ethers';
 import { resolve, join } from 'path';
 import { homedir } from 'os';
 import { existsSync } from 'fs';
-import { NETWORKS, getNetworkByChainId, getNetworkNameByChainId } from '../config/networks';
+import { NETWORKS, HOME_CHAIN_ID, getNetworkByChainId, getNetworkNameByChainId } from '../config/networks';
 import { writeEnvFile } from '../lib/envfile';
 import { isInteractive, select, input, confirm } from '../lib/prompt';
 import { CliError, AbortedError } from '../lib/errors';
@@ -105,6 +105,9 @@ export const initHandler = {
 
   handler: async (argv: ArgumentsCamelCase<InitArgs>) => {
     try {
+      if (process.env.POP_READONLY === '1') {
+        throw new CliError('POP_READONLY=1 — this process cannot initialize a writable wallet profile.', EXIT.USAGE);
+      }
       if ([argv.profileFile, argv.envFile, argv.file, argv.global].filter(Boolean).length > 1) {
         throw new CliError('Specify only one of --profile-file, --file, or --global.', EXIT.USAGE);
       }
@@ -227,7 +230,12 @@ export const initHandler = {
 
       // ── Build the env var map (stable, human-readable order) ────────────
       const vars: Record<string, string> = {};
-      if (privateKey) vars.POP_PRIVATE_KEY = privateKey;
+      if (privateKey) {
+        vars.POP_PRIVATE_KEY = privateKey;
+        // Explicit per-actor profiles bind signing and observation to the
+        // same public address. Leave ordinary legacy dotenv behavior as-is.
+        if ((argv.profileFile || argv.envFile) && generatedAddress) vars.POP_ADDRESS = generatedAddress;
+      }
       vars.POP_DEFAULT_CHAIN = String(chainId);
       if (org) vars.POP_DEFAULT_ORG = org;
 
@@ -263,7 +271,9 @@ export const initHandler = {
       const networkName = getNetworkNameByChainId(chainId) ?? `chain ${chainId}`;
       const nextSteps = [
         privateKey ? undefined : 'Set POP_PRIVATE_KEY (export it, or add it to the file above)',
-        'pop user register --username <name>',
+        (argv.profileFile || argv.envFile) && chainId !== HOME_CHAIN_ID
+          ? `For cross-chain agent registration, use pop agent onboard --username <name> --org <org> --username-chain ${HOME_CHAIN_ID} --skip-identity --skip-delegation --dry-run (agent package required).`
+          : 'pop user register --username <name>',
         org ? `pop user join --org ${org}` : 'pop user join --org <org>',
         'pop task list',
       ].filter(Boolean) as string[];

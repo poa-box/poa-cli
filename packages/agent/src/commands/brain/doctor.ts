@@ -82,7 +82,7 @@ function checkBrainHome(): CheckResult {
   const home = getBrainHome();
   try {
     accessSync(home, constants.W_OK);
-    const source = process.env.POP_BRAIN_HOME ? 'override' : 'default';
+    const source = (process.env.POP_BRAIN_HOME || process.env.POP_AGENT_HOME) ? 'override' : 'default';
     return {
       name: 'brain home',
       status: 'pass',

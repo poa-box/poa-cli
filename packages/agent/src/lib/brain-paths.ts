@@ -15,6 +15,7 @@
 
 import { join, resolve } from 'path';
 import { existsSync } from 'fs';
+import { homedir } from 'os';
 
 export function getRepoBrainRoot(): string {
   const candidates = [
@@ -28,4 +29,11 @@ export function getRepoBrainRoot(): string {
   // Nothing exists yet (fresh checkout mid-build): prefer the package-rooted
   // path so anything created lands in the TRACKED location.
   return candidates[0];
+}
+
+
+/** Resolve the same per-agent runtime storage for triage and the brain node.
+ * This function does not create directories, open files, or access a key. */
+export function resolveAgentBrainHome(): string {
+  return process.env.POP_BRAIN_HOME || join(process.env.POP_AGENT_HOME || join(homedir(), '.pop-agent'), 'brain');
 }
