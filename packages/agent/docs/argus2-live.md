@@ -27,6 +27,19 @@ sponsors are intentionally excluded. Other chains require separate review of fee
 receipt and account semantics. Disposable chain 31337 tests use a private
 loopback test-only programmatic path, never the production operator command.
 
+The production runtime also enforces the known Gnosis genesis hash, canonical
+OrgRegistry address/root and reviewed implementation hash, and exact reviewed
+implementation address/hash for each of its six core local modules, exact
+local beacon runtime and normalized proxy template, and the canonical org ID
+derived from the checkpoint name. The
+preferred v4 Registry path also requires the immutable research graph v1 +
+actor/shared brain memory v1 and bounded research tools v1 recipe in the bound checkpoint, exactly one
+finalized setup ballot and
+unused bounded phase-I issuance (at most 3 PT per seven-day epoch and 1 PT per
+delegated award); the known v2 historical compatibility route still requires
+an explicit verified setup prefix. This is additional to independently
+reviewing the actual static proxy/beacon templates and complete setup effects.
+
 ## Before any operator-approved live run
 
 1. The operator must independently approve the code, actual deployed protocol
@@ -168,8 +181,13 @@ simply because `check` passes or the software generated it.
 
 Only after the explicit review, start the operator-owned local inference
 endpoint and verify it is available. The default live provider is the literal
-loopback OpenAI-compatible HTTP endpoint with explicit model. A fixture is
-not an actual model, and production CLI refuses it. The same command can
+loopback OpenAI-compatible HTTP endpoint with explicit model. The local provider
+uses direct one-shot native HTTP to that literal host, never ambient environment
+proxy settings, redirects, or global fetch routing. The same bounded abort and
+64 KiB response ceiling apply during live research. The endpoint operator must
+still establish whether its own server delegates inference externally; literal
+loopback authenticates the network destination, not the model computation. A
+fixture is not an actual model, and production CLI refuses it. The same command can
 explicitly select the reviewed hosted provider **only with additional
 per-invocation external-data/cost authorization** as documented below. Clear
 inherited `POP_PRIVATE_KEY` and `POP_ENV_FILE` variables before live run;
@@ -385,7 +403,7 @@ The read-only upstream relay rejected mutation methods. The local Anvil
 chain ID remained **31337** throughout; signed local transactions could
 not be replayed on Gnosis chain 100. The unsigned governance pin
 workflow is documented in the [reviewed pin planner PR #46](https://github.com/poa-box/poa-cli/pull/46).
-A fresh mirror organization was created only on the disposable fork,
+The [direct Static founding runbook](../../../examples/argus2/PIN-RUNBOOK.md) is preferred after the separately approved upstream release activation; it requires no local pins. The earlier mixed-release rehearsal below is retained as historical evidence. A fresh mirror organization was created only on the disposable fork,
 then its three closed equal voters legitimately passed one nine-checkedCall
 setup proposal: six relevant static pins, PT issuance limits (3 PT per
 epoch, 1 PT per delegated award), TaskManager bounty reconciliation and

@@ -3,6 +3,7 @@
 import { ethers } from 'ethers';
 import path from 'node:path';
 import { digest,verifyCheckpoint } from './state.mjs';
+import { REVIEWED_RELEASE } from './reviewed-release.mjs';
 
 const {Interface,id,keccak256,defaultAbiCoder:abi,getAddress,hexValue}=ethers.utils;
 export const ZERO=ethers.constants.HashZero, ZA=ethers.constants.AddressZero;
@@ -16,10 +17,10 @@ const A=new Interface([
  'function getSubject(uint256) view returns((uint8 kind,string name,bytes32 metadataCID,string imageURI,uint32 maxMembers,bool exists))',
  'function vouchConfig(uint256) view returns(uint32,uint256,uint64)','function subjectDefaultAllow(uint256) view returns(bool)','function getManagerConfig(uint256) view returns((uint256 managerSubject,uint8 caps,uint32 delaySecs))','function paused() view returns(bool)','function subjectsWithKey(bytes32,bytes32) view returns(uint256[])','function subjectCount() view returns(uint256)'
 ]);
-const V=new Interface(['function executor() view returns(address)','function membershipAuthority() view returns(address)','function quorum() view returns(uint32)','function thresholdPct() view returns(uint8)','function proposalsCount() view returns(uint256)','function bindingTiming() view returns(uint32,uint32,uint32)','function paused() view returns(bool)','function MIN_DURATION() view returns(uint32)','function getClasses() view returns((uint8 strategy,uint8 slicePct,bool quadratic,uint256 minBalance,address asset,uint256[] hatIds)[])','function announceWinner(uint256) returns(uint256,bool)','event Winner(uint256 indexed id,uint256 indexed winningIdx,bool valid,bool executed,uint64 timestamp)','event ProposalExecuted(uint256 indexed id,uint256 indexed winningIdx,uint256 numCalls)','event ProposalExecutionFailed(uint256 indexed id,uint256 indexed winningIdx,bytes reason)']);
-const E=new Interface(['function owner() view returns(address)','function allowedCaller() view returns(address)','function membershipAuthority() view returns(address)','function checkedCall(address,bytes,bytes32) payable','function pendingCallerChange() view returns(address,uint256,uint256)','function paused() view returns(bool)']);
+const V=new Interface(['function executor() view returns(address)','function membershipAuthority() view returns(address)','function quorum() view returns(uint32)','function thresholdPct() view returns(uint8)','function proposalsCount() view returns(uint256)','function bindingTiming() view returns(uint32,uint32,uint32)','function paused() view returns(bool)','function MIN_DURATION() view returns(uint32)','function getClasses() view returns((uint8 strategy,uint8 slicePct,bool quadratic,uint256 minBalance,address asset,uint256[] hatIds)[])','function announceWinner(uint256) returns(uint256,bool)','event Winner(uint256 indexed id,uint256 indexed winningIdx,bool valid,bool executed,uint64 timestamp)','event ProposalExecuted(uint256 indexed id,uint256 indexed winningIdx,uint256 numCalls)','event ProposalExecutionFailed(uint256 indexed id,uint256 indexed winningIdx,bytes reason)','event BindingTimingSet(uint32 minimumVoteMinutes,uint32 reviewDelaySeconds,uint32 executionWindowSeconds)']);
+const E=new Interface(['function owner() view returns(address)','function allowedCaller() view returns(address)','function membershipAuthority() view returns(address)','function checkedCall(address,bytes,bytes32) payable','function pendingCallerChange() view returns(address,uint256,uint256)','function paused() view returns(bool)','event BatchExecuted(uint256 indexed proposalId,uint256 calls)']);
 const T=new Interface(['function getLensData(uint8,bytes) view returns(bytes)','function bountyReserves(address) view returns(uint256,bool)']);
-const P=new Interface(['function taskManager() view returns(address)','function educationHub() view returns(address)','function requestCounter() view returns(uint256)','function executor() view returns(address)','function membershipAuthority() view returns(address)','function issuanceLimits() view returns(uint256,uint256,uint256)','function ISSUANCE_PERIOD() view returns(uint256)','function approverHatIds() view returns(uint256[])']);
+const P=new Interface(['function taskManager() view returns(address)','function educationHub() view returns(address)','function requestCounter() view returns(uint256)','function executor() view returns(address)','function membershipAuthority() view returns(address)','function issuanceLimits() view returns(uint256,uint256,uint256)','function ISSUANCE_PERIOD() view returns(uint256)','function approverHatIds() view returns(uint256[])','event IssuanceLimitsSet(uint256 epochCap,uint256 delegatedAwardCap)']);
 const rawKey=(tag,label)=>'0x'+tag.toString(16).padStart(2,'0')+id(label).slice(2,64);
 const TM_PERMS=rawKey(1,'poa.perm.tm.perms'),HV_CREATE=rawKey(0,'poa.perm.hv.create'),PT_MEMBER=rawKey(0,'poa.perm.pt.member'),PT_APPROVE=rawKey(0,'poa.perm.pt.approve'),QJ_AUTOJOIN=rawKey(0,'poa.perm.qj.autojoin'),EDU_CREATE=rawKey(0,'poa.perm.edu.create'),EDU_MEMBER=rawKey(0,'poa.perm.edu.member'),PAY_CREATE=rawKey(0,'poa.perm.pay.create'),SUBJECT_RENAME=rawKey(0,'poa.perm.subject.rename');
 export const assert=(v,msg)=>{if(!v)throw new Error(msg);};
@@ -58,6 +59,20 @@ export function validateLiveManifest(m,cp,{test=false,now=Date.now()}={}){
  contractSpec(m.registry,'registry');
  exactKeys(m.modules,Object.keys(TYPES),'modules');
  for(const [k,v] of Object.entries(m.modules))contractSpec(v,k);
+ if(!test){
+  const r=REVIEWED_RELEASE.registry;
+  assert(eq(m.orgId,id(cp.config.org.toLowerCase().replace(/\s+/g,'-'))),'Approved organization ID does not match checkpoint organization name');
+  assert(eq(m.genesisHash,REVIEWED_RELEASE.genesisHash)&&eq(m.registry.proxy,r.proxy)&&eq(m.registry.beacon,r.root)&&eq(m.registry.proxyCodeHash,r.proxyCodeHash)&&eq(m.registry.beaconCodeHash,r.beaconCodeHash),'Unreviewed Gnosis genesis or registry binding');
+  const directStatic=eq(m.registry.implementation,r.implementation)&&eq(m.registry.implementationCodeHash,r.runtimeHash);
+  // Historical explicitly selected mirror-transition organizations may still use
+  // the reviewed predecessor registry. Their six org-local modules must also
+  // match the exact candidate release and actual static owner/mode checks.
+  const legacy=eq(m.registry.implementation,r.legacyImplementation)&&eq(m.registry.implementationCodeHash,r.legacyRuntimeHash);
+  assert(directStatic||legacy,'Unreviewed Gnosis OrgRegistry implementation');
+  if(directStatic){exactKeys(cp.config.researchLoop,['version','brainMemoryVersion','researchToolsVersion'],'direct Static graph+brain+research-tools recipe');assert(cp.config.researchLoop.version===1&&cp.config.researchLoop.brainMemoryVersion===1&&cp.config.researchLoop.researchToolsVersion===1,'Direct Static launch requires reviewed graph and brain recipe with bounded research tools');}
+  assert(directStatic?m.bootstrapFinalizations.length===1:m.bootstrapFinalizations.length>=1,'Missing exact finalized direct-Static setup ballot or legacy setup prefix');
+  for(const [k,x] of Object.entries(REVIEWED_RELEASE.modules))assert(eq(m.modules[k].implementation,x.implementation)&&eq(m.modules[k].implementationCodeHash,x.runtimeHash)&&eq(m.modules[k].beaconCodeHash,directStatic?x.localBeaconRuntimeHash:REVIEWED_RELEASE.localBeaconRuntimeHash),'Unreviewed Gnosis module implementation or local beacon: '+k);
+ }
  const addresses=Object.values(m.modules).map(x=>x.proxy.toLowerCase()).concat(m.registry.proxy.toLowerCase());
  assert(new Set(addresses).size===addresses.length,'Duplicated module addresses');
  exactKeys(m.actors,cp.config.actors.map(x=>x.id),'actors');
@@ -90,6 +105,7 @@ export function validateLiveManifest(m,cp,{test=false,now=Date.now()}={}){
  const epoch=qty(m.issuance.epoch,'issuance epoch');
  const cap=qty(m.issuance.epochCapRaw,'original epoch cap'),delegated=qty(m.issuance.delegatedCapRaw,'original delegated award cap'),used=qty(m.issuance.initialUsedRaw,'original issuance');
  assert(payout<=delegated&&used<=cap&&payout*BigInt(l.maxProjects)<=cap-used,'PT issuance cannot cover approved research awards');
+ if(!test)assert(cap<=3n*10n**18n&&delegated<=10n**18n&&used===0n,'Initial PT issuance exceeds reviewed phase-I envelope or already used');
  assert(epoch*604800n*1000n<=BigInt(l.notBeforeMs)&&BigInt(l.expiresAtMs)<(epoch+1n)*604800n*1000n,'Authorization crosses the pinned PT issuance epoch');
  return m;
 }
@@ -133,7 +149,21 @@ async function call(rpc,target,iface,name,args,tag){
 async function code(rpc,address,expected,tag){
  const raw=await rpc.call('eth_getCode',[address,tag]);assert(typeof raw==='string'&&/^0x[0-9a-f]+$/i.test(raw)&&eq(keccak256(raw),expected),'Approved runtime code hash changed');return raw;
 }
-async function proveContract(rpc,spec,tag,executor=null){
+export function requireReviewedLocalProxyRuntime(code,beacon){
+ assert(typeof code==='string'&&/^0x[0-9a-f]+$/i.test(code)&&isAddr(beacon),'Invalid local proxy runtime or beacon');
+ // The reviewed BeaconProxy runtime embeds exactly one 32-byte immutable
+ // local beacon word. Zero ONLY that word to compare the full runtime template.
+ const parts=code.toLowerCase().split('0'.repeat(24)+beacon.slice(2).toLowerCase());
+ assert(parts.length===2&&eq(keccak256(parts.join('0'.repeat(64))),REVIEWED_RELEASE.normalizedLocalProxyRuntimeHash),'Unreviewed local proxy runtime template');
+}
+export function requireDirectSetupReceipt(receipt,mod,proposalId,issuance,timing){
+ const parse=(address,iface,name)=>receipt.logs.filter(l=>eq(l.address,address)).flatMap(l=>{try{const e=iface.parseLog(l);return e.name===name?[e.args]:[];}catch{return [];}});
+ const winner=parse(mod.voting,V,'Winner'),executed=parse(mod.voting,V,'ProposalExecuted'),batch=parse(mod.executor,E,'BatchExecuted');
+ const caps=parse(mod.token,P,'IssuanceLimitsSet'),times=parse(mod.voting,V,'BindingTimingSet');
+ assert(winner.length===1&&winner[0].id.eq(proposalId)&&winner[0].winningIdx.eq(0)&&winner[0].valid&&winner[0].executed&&executed.length===1&&executed[0].id.eq(proposalId)&&executed[0].winningIdx.eq(0)&&executed[0].numCalls.eq(2)&&batch.length===1&&batch[0].proposalId.eq(proposalId)&&batch[0].calls.eq(2),'Direct Static setup did not finalize the approved two-call option');
+ assert(caps.length===1&&caps[0].epochCap.eq(issuance.epochCapRaw)&&caps[0].delegatedAwardCap.eq(issuance.delegatedCapRaw)&&times.length===1&&[times[0].minimumVoteMinutes,times[0].reviewDelaySeconds,times[0].executionWindowSeconds].every((x,i)=>Number(x)===Number(timing[i])),'Direct Static setup receipt does not prove the two issuance/timing effects');
+}
+async function proveContract(rpc,spec,tag,executor=null,reviewed=false){
  const proxyCode=await code(rpc,spec.proxy,spec.proxyCodeHash,tag);
  const stored=await rpc.call('eth_getStorageAt',[spec.proxy,BEACON_SLOT,tag]);
  assert(isHash(stored)&&eq('0x'+stored.slice(-40),spec.beacon),'Approved EIP-1967 beacon changed');
@@ -142,6 +172,7 @@ async function proveContract(rpc,spec,tag,executor=null){
  assert(eq(impl,spec.implementation),'Approved effective implementation changed');
  const implCode=await code(rpc,impl,spec.implementationCodeHash,tag);
  if(executor){
+  if(reviewed)requireReviewedLocalProxyRuntime(proxyCode,spec.beacon);
   const [[mode],[owner],[pendingOwner],[pinned]]=await Promise.all(['mode','owner','pendingOwner','staticImplementation'].map(x=>call(rpc,spec.beacon,B,x,[],tag)));
   assert(Number(mode)===1&&eq(owner,executor)&&eq(pendingOwner,ZA)&&eq(pinned,impl),'Live actions require org-specific STATIC beacons owned by Executor with no pending owner; no mutable global mirror');
  }
@@ -165,7 +196,7 @@ export async function preflightLive(rpc,m,cp,records=[],{test=false,now=Date.now
  const tag=tip.number, timestamp=rawNum(tip.timestamp);
  assert(timestamp/604800n===qty(m.issuance.epoch),'PT issuance epoch changed');
  const mod=protocolManifest(m).modules;
- const [,pairs]=await Promise.all([proveContract(rpc,m.registry,tag),Promise.all(Object.entries(m.modules).map(async([k,v])=>[k,await proveContract(rpc,v,tag,mod.executor)]))]);
+ const [,pairs]=await Promise.all([proveContract(rpc,m.registry,tag),Promise.all(Object.entries(m.modules).map(async([k,v])=>[k,await proveContract(rpc,v,tag,mod.executor,!test)]))]);
  const codes=Object.fromEntries(pairs);
  const [orgExecutor,,bootstrap,exists]=await call(rpc,m.registry.proxy,R,'orgOf',[m.orgId],tag);
  assert(exists&&!bootstrap&&eq(orgExecutor,mod.executor),'Org registry does not identify approved Executor');
@@ -217,6 +248,8 @@ export async function preflightLive(rpc,m,cp,records=[],{test=false,now=Date.now
   const logs=receipt.logs.filter(l=>eq(l.address,mod.voting)).flatMap(l=>{try{return [V.parseLog(l)];}catch{return [];}});
   const winner=logs.filter(l=>l.name==='Winner'),executed=logs.filter(l=>l.name==='ProposalExecuted');
   assert(winner.length===1&&winner[0].args.id.eq(b.proposalId)&&winner[0].args.valid&&winner[0].args.executed&&executed.length===1&&executed[0].args.id.eq(b.proposalId)&&!logs.some(l=>l.name==='ProposalExecutionFailed'),'Unfinalized/failed setup proposal');
+  const direct=eq(m.registry.implementation,REVIEWED_RELEASE.registry.implementation)&&eq(m.registry.implementationCodeHash,REVIEWED_RELEASE.registry.runtimeHash);
+  if(direct)requireDirectSetupReceipt(receipt,mod,b.proposalId,m.issuance,[timingMin,delay,window]);
  }
  const [epochCap,delegatedCap,used]=await q(mod.token,P,'issuanceLimits'), [period]=await q(mod.token,P,'ISSUANCE_PERIOD');
  const approvedAwards=records.filter(r=>r.kind==='task.review'&&r.awarded===true).length;

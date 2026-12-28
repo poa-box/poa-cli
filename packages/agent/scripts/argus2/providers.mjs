@@ -1,3 +1,4 @@
+import { request as httpRequest } from 'node:http';
 import { validateResult,validateUsage } from './cooperative.mjs';
 
 const topics=[
@@ -29,6 +30,39 @@ export class FixtureProvider {
       : {decision:'reject',rationale:'The initial submission lacks a concrete adversarial case and a fail-closed availability test. Revise the test protocol before accepting the note.'};break;
     default:throw new Error('Unexpected fixture request');
     }
+    // Explicit graph test double. These recommendations are deliberately
+    // synthetic and never count as external experiments or revenue.
+    if(request.loopEvidence){
+      if(a.kind==='project.propose'){
+        const predecessor=context.researchLoop.priorCycleIndex.at(-1)?.project??null;
+        result={...result,feedback:{focus:predecessor===null?'compute-procurement':'runtime-coordination',
+          predecessor,relation:predecessor===null?'start':'revise',
+          rationale:predecessor===null?'Test a concrete accountable inference procurement hypothesis.':'Use the preceding review and dissent to improve recovery and cooperation, still without purchases.'}};
+      }else if(a.kind==='vote.cast')result={...result,individualView:{
+        priority:{focus:a.actor==='argus_critic'?'governance-fairness':a.actor==='argus_researcher'?'compute-procurement':'revenue',
+          question:'What independent evidence would falsify this candidate from my perspective?'},
+        reason:'My own research perspective identifies a counterexample and a testable next question.',
+        // Exercise non-default volunteer selection in the actual-chain graph
+        // fixture. Other fixtures and real providers choose independently.
+        participation:a.project===1&&a.actor==='argus_critic'?'review':a.project===1&&a.actor==='argus_steward'?'research':'either'}};
+      else if(a.kind==='task.review')result={...result,reflection:{
+        economics:'No genuine revenue or compute purchase was measured. Compare verifiable receipts with actual operating costs.',
+        coordination:'Retain the independent review; improve checkpoint portability and make the next hypothesis explicit.',
+        governance:'A majority vote is not evidence of truth or fairness. Preserve dissent and test reviewer accountability.',
+        nextPriorities:[{focus:'runtime-coordination',question:'Does restoring the research record preserve independent dissent and the next agenda?'}]}};
+    }
+    // New graph recipe exercises real local arithmetic on one initial
+    // proposal ballot and one synthetic workload. Later revisions may
+    // voluntarily omit another experiment. No inference model is involved.
+    if(request.researchToolsVersion===1&&a.kind==='task.submit'&&!context.task.review){
+      result={...result,experiment:a.project===1?{mode:'current-ballot',rules:[
+        {id:'whole-electorate',quorumBps:10000,approvalBps:5000,approvalDenominator:'eligible',approvalComparison:'strictly-greater'},
+        {id:'supermajority',quorumBps:6666,approvalBps:7500,approvalDenominator:'eligible',approvalComparison:'at-least'}
+      ]}:{mode:'synthetic',input:{version:1,kind:'inference-cost-comparison',inputEvidence:'synthetic-assumption',currency:'USD',
+        batches:[{id:'sample-workload',requests:10,inputTokensPerRequest:1000,outputTokensPerRequest:100}],
+        quotes:[{id:'assumed-a',inputMicrosPerMillionTokens:'1000000',outputMicrosPerMillionTokens:'2000000',perRequestMicros:'0',fixedWorkloadMicros:'0',maxInputTokensPerRequest:2000,maxOutputTokensPerRequest:500},
+          {id:'assumed-b',inputMicrosPerMillionTokens:'1500000',outputMicrosPerMillionTokens:'1000000',perRequestMicros:'20',fixedWorkloadMicros:'0',maxInputTokensPerRequest:2000,maxOutputTokensPerRequest:500}],ceilingMicros:'20000'}}};
+    }
     // Only the scripted corpus fixture exercises citation linkage; the
     // reference does not mean this deterministic test double read a source.
     if(request.researchEvidence)result={...result,citations:request.researchEvidence.excerptIds.slice(0,1)};
@@ -44,14 +78,47 @@ export function validateLocalEndpoint(input) {
   if(u.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(u.hostname)||!u.port||u.username||u.password||u.search||u.hash||u.pathname!=='/v1/chat/completions')throw new Error('Inference endpoint must be http://127.0.0.1:<port>/v1/chat/completions or IPv6 loopback.');
   return u.toString();
 }
-async function limitedJson(response, maxBytes=65536) {
-  if(!response.ok)throw new Error('Provider returned an HTTP error');
-  if(!response.body)throw new Error('Provider returned no response body');
-  const reader=response.body.getReader();const chunks=[];let n=0;
-  try{
-    while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>maxBytes)throw new Error('Provider response exceeds limit');chunks.push(Buffer.from(value));}
-  }finally{await reader.cancel().catch(()=>{}); reader.releaseLock();}
-  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new Error('Provider response is not valid JSON');}
+// Native HTTP with a one-shot private agent is deliberately used instead of
+// global fetch: Node's ambient HTTP_PROXY/NODE_USE_ENV_PROXY or a global
+// undici dispatcher could route even a literal loopback URL to an external
+// proxy. This local provider must never hand a research prompt to that proxy.
+function directLoopbackJson(input,{method,body,signal,maxBytes=65536}) {
+  const url=new URL(input);
+  if(url.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(url.hostname)||!url.port||
+    url.username||url.password||url.search||url.hash||
+    !((method==='GET'&&url.pathname==='/v1/models')||(method==='POST'&&url.pathname==='/v1/chat/completions')))
+    throw new Error('Invalid direct local inference URL');
+  if(!signal)throw new Error('Provider calls require a bounded abort signal');
+  if(body!==undefined&&Buffer.byteLength(body)>65536)throw new Error('Provider request exceeds limit');
+  return new Promise((resolve,reject)=>{
+    const headers={accept:'application/json',...(body===undefined?{}:{'content-type':'application/json','content-length':Buffer.byteLength(body)})};
+    const req=httpRequest(url,{method,headers,signal,agent:false},response=>{
+      // No automatic redirects, decompression, authentication or retries.
+      response.on('error',()=>reject(new Error('Provider response failed')));
+      response.on('aborted',()=>reject(new Error('Provider response was interrupted')));
+      const refuse=message=>{reject(new Error(message));response.destroy();};
+      if(response.statusCode<200||response.statusCode>=300){refuse('Provider returned an HTTP error');return;}
+      if(response.headers['content-encoding']&&response.headers['content-encoding']!=='identity'){
+        refuse('Unsupported provider response encoding');return;
+      }
+      const declared=response.headers['content-length'];
+      if(declared!==undefined&&(!/^[0-9]+$/.test(declared)||Number(declared)>maxBytes)){
+        refuse('Provider response exceeds limit');return;
+      }
+      const chunks=[];let n=0;
+      response.on('data',chunk=>{
+        n+=chunk.length;
+        if(n>maxBytes){refuse('Provider response exceeds limit');return;}
+        chunks.push(chunk);
+      });
+      response.on('end',()=>{
+        try{resolve(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))));}
+        catch{reject(new Error('Provider response is not valid JSON'));}
+      });
+    });
+    req.on('error',error=>reject(error?.name==='AbortError'?error:new Error('Local inference request failed')));
+    req.end(body);
+  });
 }
 /**
  * OpenAI-compatible, operator-started LOCAL server (e.g. local inference
@@ -66,23 +133,23 @@ export class LocalHttpProvider {
   }
   async probe() {
     const modelsUrl=new URL('/v1/models',this.endpoint);
-    const response=await fetch(modelsUrl,{method:'GET',redirect:'error',signal:AbortSignal.timeout(8000)});
-    const body=await limitedJson(response);
+    const body=await directLoopbackJson(modelsUrl,{method:'GET',signal:AbortSignal.timeout(8000)});
     if(!Array.isArray(body.data)||!body.data.some(m=>m?.id===this.model))throw new Error('Selected local model is not advertised by the loopback server');
     return {available:true,model:this.model,endpoint:this.endpoint,inferenceVerified:false,note:'Model is listed; actual structured output is verified by a bounded run.'};
   }
   async generate(request,{signal}={}) {
     if(!signal)throw new Error('Provider calls require a bounded abort signal');
-    const response=await fetch(this.endpoint,{
-      method:'POST',redirect:'error',signal,
-      headers:{'content-type':'application/json'},
+    const data=await directLoopbackJson(this.endpoint,{
+      method:'POST',signal,
       body:JSON.stringify({model:this.model,messages:[
         {role:'system',content:request.system},{role:'user',content:request.input}],
         stream:false,max_tokens:request.maxOutputTokens,temperature:0.3,response_format:{type:'json_object'}})
     });
-    const data=await limitedJson(response);
-    const choice=data.choices?.[0];
-    if(!choice||data.choices.length!==1||choice.finish_reason!=='stop'||typeof choice.message?.content!=='string'||choice.message.tool_calls)throw new Error('Provider returned no complete text-only decision');
+    const choice=data?.choices?.[0],message=choice?.message;
+    if(!Array.isArray(data?.choices)||data.choices.length!==1||choice?.finish_reason!=='stop'||
+      typeof message?.content!=='string'||(message.role!==undefined&&message.role!=='assistant')||
+      message.tool_calls!=null||message.function_call!=null||message.refusal!=null||message.audio!=null)
+      throw new Error('Provider returned no complete text-only decision');
     if(choice.message.content.length>7500)throw new Error('Provider decision exceeds limit');
     let parsed;
     try{parsed=JSON.parse(choice.message.content);}catch{throw new Error('Provider decision must be a JSON object');}

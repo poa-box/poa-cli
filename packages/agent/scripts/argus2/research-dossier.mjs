@@ -58,10 +58,12 @@ export function buildResearchDossier(cp,{stopped=false}={}) {
       runId:cp.config.runId,configHash:cp.configHash,corpusHash:corpus?.hash??null,
       project:action.project,actor:action.actor,eventHash:event.hash,eventSequence:event.seq,
       provider:request.provider,requestId:inference.requestId,
-      promptHash:request.researchEvidence?.promptHash??null,
+      promptHash:request.researchEvidence?.promptHash??request.loopEvidence?.promptHash??null,
+      ...(request.loopEvidence?{researchLoop:request.loopEvidence}:{}),
       offeredCitationIds:request.researchEvidence?.excerptIds??[],
       usage:inference.usage??null,
       links,citedExcerpts:cited,result,
+      ...(event.data.experimentEvidence?{experimentEvidence:event.data.experimentEvidence}:{}),
     };
     const body=bytes(artifact),hash=sha256(body);
     total+=body.length;check(total<=MAX_DOSSIER_BYTES,'Research dossier exceeds byte limit');
@@ -69,7 +71,7 @@ export function buildResearchDossier(cp,{stopped=false}={}) {
     artifacts.set(hash,body);
     const record={sha256:hash,file:'artifacts/'+hash+'.json',kind,project:action.project,actor:action.actor,
       eventHash:event.hash,reviewOf:links.reviewsSubmission,citationIds:result.citations??[],
-      evidenceClass:artifact.evidenceClass};
+      evidenceClass:artifact.evidenceClass,...(event.data.experimentEvidence?{experiment:{evidenceClass:event.data.experimentEvidence.evidenceClass,evidenceHash:event.data.experimentEvidence.evidenceHash,inputDigest:event.data.experimentEvidence.inputDigest,resultDigest:event.data.experimentEvidence.resultDigest}}:{})};
     records.push(record);
     switch(kind){
     case 'research-proposal':project.proposal=record;break;
@@ -87,6 +89,8 @@ export function buildResearchDossier(cp,{stopped=false}={}) {
     corpus:researchCorpusSummary(corpus),
     projects:state.projects.map(p=>({id:p.id,title:p.proposal.title,status:p.status,proposedBy:p.proposedBy,
       assignee:p.task?.assignee??null,submissions:p.task?.submissions.length??0,reviews:p.task?.reviews.length??0})),
+    ...(state.researchLoop?{researchLoop:state.researchLoop}:{}),
+    ...(state.brain?{brain:state.brain}:{}),
     pendingInference:state.pending?{requestId:state.pending.requestId,kind:state.pending.action.kind}:null,
     records,
   };

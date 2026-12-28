@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { loopback,readBody,json } from './loopback-fixture.mjs';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -275,19 +276,18 @@ test('owner stop blocks corpus inference and excludes pending attempts from othe
 });
 
 test('local HTTP provider accepts bounded corpus citations with no tool fields; runner enforces exact offered IDs',async t=>{
-  const s=withState(t),old=globalThis.fetch;
-  globalThis.fetch=async(url,options)=>{
-    assert.equal(url,'http://127.0.0.1:11434/v1/chat/completions');
-    const payload=JSON.parse(options.body);
-    assert.ok(!Object.hasOwn(payload,'tools')&&!options.headers.authorization);
+  const s=withState(t);
+  const {endpoint}=await loopback(t,async(incoming,res)=>{
+    assert.equal(incoming.url,'/v1/chat/completions');assert.equal(incoming.method,'POST');
+    const payload=JSON.parse(await readBody(incoming));
+    assert.ok(!Object.hasOwn(payload,'tools')&&!incoming.headers.authorization);
     const data=JSON.parse(payload.messages[1].content);
     assert.ok(data.publicResearch.excerpts.length>0);assert.ok(!payload.messages[1].content.includes(s.dir));
     const reply={...proposal,citations:[data.publicResearch.excerpts[0].id]};
-    return new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify(reply)}}],
-      usage:{prompt_tokens:22,completion_tokens:11}}));
-  };
-  t.after(()=>globalThis.fetch=old);
-  const p=new LocalHttpProvider({endpoint:'http://127.0.0.1:11434/v1/chat/completions',model:'corpus-http-test'});
+    json(res,{choices:[{finish_reason:'stop',message:{content:JSON.stringify(reply)}}],
+      usage:{prompt_tokens:22,completion_tokens:11}});
+  });
+  const p=new LocalHttpProvider({endpoint,model:'corpus-http-test'});
   const r=await run(s.state,p,{steps:1});
   assert.equal(r.state.actions,1);assert.equal(r.state.usage.inputTokens,22);
   assert.deepEqual(r.state.projects[0].proposal.citations,['receipts:0']);

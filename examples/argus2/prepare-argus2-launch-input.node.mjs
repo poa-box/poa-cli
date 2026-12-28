@@ -12,6 +12,7 @@ import { DEFAULT_LIMITS,createState,newConfig,loadState,stop,isStopped } from '.
 import { FixtureProvider } from '../../packages/agent/scripts/argus2/providers.mjs';
 import { run } from '../../packages/agent/scripts/argus2/runner.mjs';
 import { loadResearchCorpus,sha256 } from '../../packages/agent/scripts/argus2/research-corpus.mjs';
+import { REVIEWED_RELEASE } from '../../packages/agent/scripts/argus2/reviewed-release.mjs';
 import { validateLiveManifest } from '../../packages/agent/scripts/argus2/live-scope.mjs';
 
 const require=createRequire(import.meta.url);
@@ -28,14 +29,14 @@ const liveValues={rpc:ROOT_RPC,registry:addr(100),bootstrapFinalizations:[hash(2
   notBeforeMs:T,expiresAtMs:T+3600000,taskPayoutRaw:'1000000000000000000',
   maxTxGas:2000000,voteExecuteGas:1500000,maxFeePerGasWei:'3000000000',maxPriorityFeePerGasWei:'1000000000',
   maxTotalGasWei:'100000000000000000',maxActorGasWei:'40000000000000000',confirmations:12};
-function setup(t,{username='founder-test_name'}={}){
+function setup(t,{username='founder-test_name',target='current-mirror'}={}){
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'argus-launch-input-')));
   fs.chmodSync(root,0o700);t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   const pub={name:'Argus II Fixture',deployerUsername:username,deployerAddress:addr(1),
-    agents:[addr(2),addr(3),addr(4)],deploymentTarget:'current-mirror',autoUpgrade:true};
+    agents:[addr(2),addr(3),addr(4)],deploymentTarget:target,autoUpgrade:target==='current-mirror'};
   const runtime={org:pub.name,identities:['argus_researcher','argus_critic','argus_steward'].map((id,i)=>({
     id,persona:'Owner-reviewed research role '+i,address:pub.agents[i],
-  })),mission:'Investigate falsifiable cooperative research, donated compute and independent review.',limits:{...DEFAULT_LIMITS}};
+  })),mission:'Investigate falsifiable cooperative research, donated compute and independent review.',limits:{...DEFAULT_LIMITS},...(target==='release-static'?{researchLoop:{version:1,brainMemoryVersion:1,researchToolsVersion:1}}:{})};
   const pubFile=path.join(root,'public-manifest.json'),runtimeFile=path.join(root,'runtime-config.json');
   const save=()=>{fs.writeFileSync(pubFile,JSON.stringify(pub),{mode:0o600});fs.writeFileSync(runtimeFile,JSON.stringify(runtime),{mode:0o600});};
   save();
@@ -102,7 +103,7 @@ test('actual live-seed CLI derives only actor profile paths and exact expected s
 });
 
 test('generated seed limits and actor identities are compatible with the actual canonical live manifest validator',t=>{
-  const s=setup(t),pin=makePinInput(s.meta,pinValues),cp=loadState(s.state),seed=makeLiveSeed(s.meta,s.state,pin,liveValues);
+  const s=setup(t,{target:'release-static'}),pin=makePinInput(s.meta,pinValues),cp=loadState(s.state),seed=makeLiveSeed(s.meta,s.state,pin,{...liveValues,bootstrapFinalizations:[hash(22)]});
   // These deliberately synthetic observations test shape compatibility ONLY;
   // actual live-prepare must observe independently reviewed chain facts.
   const binding=(proxy,n)=>({proxy,proxyCodeHash:hash(n),beacon:addr(n+1),beaconCodeHash:hash(n+1),implementation:addr(n+2),implementationCodeHash:hash(n+2)});
@@ -114,7 +115,11 @@ test('generated seed limits and actor identities are compatible with the actual 
     limits:seed.limits,metadataPolicy:'fixed-labels-and-digest-only-no-publication',
     bootstrapFinalizations:seed.bootstrapFinalizations.map((txHash,i)=>({proposalId:String(i),txHash,blockHash:hash(80+i)})),
     issuance:{epoch:String(Math.floor(T/604800000)),epochCapRaw:pin.epochCap,delegatedCapRaw:pin.maxAward,initialUsedRaw:'0'}};
-  assert.equal(validateLiveManifest(manifest,cp,{now:T+100}),manifest);
+  const reviewed=REVIEWED_RELEASE.registry;manifest.genesisHash=REVIEWED_RELEASE.genesisHash;
+ manifest.registry={...manifest.registry,proxy:reviewed.proxy,beacon:reviewed.root,proxyCodeHash:reviewed.proxyCodeHash,beaconCodeHash:reviewed.beaconCodeHash,implementation:reviewed.implementation,implementationCodeHash:reviewed.runtimeHash};
+ for(const [k,x] of Object.entries(REVIEWED_RELEASE.modules))Object.assign(manifest.modules[k],{implementation:x.implementation,implementationCodeHash:x.runtimeHash,beaconCodeHash:x.localBeaconRuntimeHash});
+ manifest.bootstrapFinalizations=manifest.bootstrapFinalizations.slice(0,1);
+ assert.equal(validateLiveManifest(manifest,cp,{now:T+100}),manifest);
 });
 
 test('fresh corpus-enabled checkpoint remains compatible without exposing source content in seed',t=>{
@@ -258,4 +263,31 @@ test('refuses linked/unsafe manifest files and nonprivate identity roots without
   fs.chmodSync(s.pubFile,0o600);fs.chmodSync(s.root,0o755);
   assert.throws(()=>loadIdentityMetadata(s.root),/owner-only/);fs.chmodSync(s.root,0o700);
   assert.ok(s.runtime.identities.every(a=>!fs.existsSync(path.join(s.root,a.id))));
+});
+
+test('release-static setup and live-seed entrypoints preserve explicit target, one exact setup receipt and reject legacy substitution',t=>{
+ const s=setup(t,{target:'release-static'}),out=path.join(s.root,'setup.json'),live=path.join(s.root,'live.json');
+ const args=pinArgs(s,out);args[0]='setup';
+ const r=exec(s,args);assert.equal(r.status,0,r.stderr);
+ const pin=JSON.parse(fs.readFileSync(out));assert.equal(pin.deploymentTarget,'release-static');assert.deepEqual(pin,makePinInput(s.meta,pinValues));
+ const la=liveArgs(s,out,live);la[la.indexOf('--pin-input')]='--setup-input';const idx=la.lastIndexOf('--setup-finalization');la.splice(idx,2);
+ assert.equal(exec(s,la).status,0);const seed=JSON.parse(fs.readFileSync(live));assert.deepEqual(seed.bootstrapFinalizations,[liveValues.bootstrapFinalizations[0]]);
+ assert.throws(()=>makeLiveSeed(s.meta,s.state,pin,liveValues),/exactly one/);
+ const legacy={...pin};delete legacy.deploymentTarget;assert.throws(()=>makeLiveSeed(s.meta,s.state,legacy,{...liveValues,bootstrapFinalizations:[hash(22)]}));
+ const wrong={...pin,deploymentTarget:'current-mirror'};assert.throws(()=>makeLiveSeed(s.meta,s.state,wrong,{...liveValues,bootstrapFinalizations:[hash(22)]}));
+});
+
+test('new direct Static inputs require exact graph+brain recipe and bind it to a fresh checkpoint; explicitly legacy mirror remains graphless',t=>{
+ const s=setup(t,{target:'release-static'});assert.deepEqual(s.meta.researchLoop,{version:1,brainMemoryVersion:1,researchToolsVersion:1});
+ const orig=s.runtime.researchLoop;
+ for(const bad of [undefined,{version:1},{version:1,brainMemoryVersion:2},{version:1,brainMemoryVersion:1},{version:1,brainMemoryVersion:1,researchToolsVersion:2},{version:1,brainMemoryVersion:1,researchToolsVersion:1,extra:true}]){
+  if(bad===undefined)delete s.runtime.researchLoop;else s.runtime.researchLoop=bad;s.save();assert.throws(()=>loadIdentityMetadata(s.root));
+ }
+ s.runtime.researchLoop=orig;s.save();
+ const pin=makePinInput(loadIdentityMetadata(s.root),pinValues),vs={...liveValues,bootstrapFinalizations:[hash(22)]};
+ const graphless=path.join(s.root,'graphless');createState(graphless,newConfig({...s.runtime,researchLoop:undefined}));
+ assert.throws(()=>makeLiveSeed(s.meta,graphless,pin,vs),/does not match/);
+ const different=path.join(s.root,'graph-only');createState(different,newConfig({...s.runtime,researchLoop:{version:1}}));
+ assert.throws(()=>makeLiveSeed(s.meta,different,pin,vs),/does not match/);
+ assert.doesNotThrow(()=>makeLiveSeed(s.meta,s.state,pin,vs));
 });

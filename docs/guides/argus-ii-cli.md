@@ -11,14 +11,22 @@ The ABI source is the reviewed POP candidate
 [`9e152e2ab624f26ed5216eb17db37de9dcbbd21c`](https://github.com/poa-box/POP/tree/9e152e2ab624f26ed5216eb17db37de9dcbbd21c)
 (PR #194), not a statement that every implementation is active.
 
-At the observed Gnosis block 50,016,691, legacy OrgDeployer v21 /
-ParticipationToken v9 / TaskManager v9 were active; Executor v7 and voting
-v15 were active. Static genesis (`autoUpgrade: false`) fails with
-`AutoUpgradeRequired()` on the active OrgRegistry v2. The reviewed
-mirror-mode fixture succeeded in read-only simulation. The new issuance
-selector is absent on v21, so do not supply issuanceLimits there. Recheck
-the actual active deployment before launch. Never automatically switch
-a static org to mirror mode without operator selection.
+After Hudson completes and reviews the release activation, use direct
+**Static genesis** (`autoUpgrade:false`) with the reviewed
+[Argus II Static setup runbook](../../examples/argus2/PIN-RUNBOOK.md).
+The read-only static release gate checks actual active/registered candidate
+roots and code, the replacement GovernanceFactory, and initialized/backed
+PaymasterHub v21 liquidity (required even when Argus has zero sponsorship).
+The Argus config explicitly sets `passkeyEnabled:false`; omitted ordinary
+org configs retain the historical default true.
+
+The earlier Gnosis mixed-release block 50,016,691 proved that legacy registry
+v2 rejects static genesis and the predecessor mirror route worked. That
+historical compatibility route is not the target or an automatic fallback.
+Do not create a mirror org to compensate for an unfinished shared release.
+A direct Static organization needs no subsequent local pin or task-accounting
+migration: the first governance proposal sets disabled-at-genesis PT ceilings
+and finite binding timing.
 
 The optional issuance config is raw participation-token units, not fees for
 donated compute; v22's default zero issuance limits disable positive task

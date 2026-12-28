@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "ballot-rule-comparison",
+  "inputEvidence": "synthetic-assumption",
+  "members": ["member-a","member-b","member-c"],
+  "ballots": [
+    {"id":"unanimous","votes":[{"member":"member-a","choice":"approve"},{"member":"member-b","choice":"approve"},{"member":"member-c","choice":"approve"}]},
+    {"id":"two-yes-one-no","votes":[{"member":"member-a","choice":"approve"},{"member":"member-b","choice":"approve"},{"member":"member-c","choice":"reject"}]},
+    {"id":"yes-no-abstain","votes":[{"member":"member-a","choice":"approve"},{"member":"member-b","choice":"reject"},{"member":"member-c","choice":"abstain"}]},
+    {"id":"yes-abstain","votes":[{"member":"member-a","choice":"approve"},{"member":"member-b","choice":"abstain"}]},
+    {"id":"only-one","votes":[{"member":"member-a","choice":"approve"}]},
+    {"id":"all-abstain","votes":[{"member":"member-a","choice":"abstain"},{"member":"member-b","choice":"abstain"},{"member":"member-c","choice":"abstain"}]}
+  ],
+  "rules": [
+    {"id":"majority-eligible","quorumBps":6666,"approvalBps":5000,"approvalDenominator":"eligible","approvalComparison":"strictly-greater"},
+    {"id":"majority-active-votes","quorumBps":6666,"approvalBps":5000,"approvalDenominator":"non-abstaining","approvalComparison":"strictly-greater"},
+    {"id":"unanimous-eligible","quorumBps":10000,"approvalBps":10000,"approvalDenominator":"eligible","approvalComparison":"at-least"}
+  ]
+}

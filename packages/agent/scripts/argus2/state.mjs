@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { validateLoopConfig } from './research-loop.mjs';
 import { validateResearchCorpus } from './research-corpus.mjs';
 
 export const VERSION = 1;
@@ -34,18 +35,20 @@ function exactKeys(o, keys, label) {
   assert(o && typeof o === 'object' && !Array.isArray(o), 'Invalid '+label);
   assert(Object.keys(o).sort().join(',') === [...keys].sort().join(','), 'Unexpected or missing fields in '+label);
 }
-export function newConfig({ org = 'Argus II', members = 3, limits = {}, mission = DEFAULT_MISSION, identities, researchCorpus, runId = randomUUID() } = {}) {
+export function newConfig({ org = 'Argus II', members = 3, limits = {}, mission = DEFAULT_MISSION, identities, researchCorpus, researchLoop, runId = randomUUID() } = {}) {
   if (!Number.isInteger(members) || members < 3 || members > 5) throw new Error('Require 3–5 independent actors.');
   const actors = identities ?? PERSONAS.slice(0,members).map(([id,persona])=>({id,persona,address:null}));
   const config = { version: VERSION, runId, org, mission, actors, limits: { ...DEFAULT_LIMITS, ...limits }, mode: 'local-rehearsal', donatedCompute: true,
-    ...(researchCorpus===undefined?{}:{researchCorpus}) };
+    ...(researchCorpus===undefined?{}:{researchCorpus}), ...(researchLoop===undefined?{}:{researchLoop}) };
   validateConfig(config); return config;
 }
 export function validateConfig(c) {
   // Old checkpoints (no public corpus) retain their exact schema and hash.
   exactKeys(c,['version','runId','org','mission','actors','limits','mode','donatedCompute',
-    ...(Object.hasOwn(c??{},'researchCorpus')?['researchCorpus']:[])],'config');
+    ...(Object.hasOwn(c??{},'researchCorpus')?['researchCorpus']:[]),
+    ...(Object.hasOwn(c??{},'researchLoop')?['researchLoop']:[])],'config');
   if(Object.hasOwn(c,'researchCorpus'))validateResearchCorpus(c.researchCorpus);
+  if(Object.hasOwn(c,'researchLoop'))validateLoopConfig(c.researchLoop);
   assert(c.version===VERSION && c.mode==='local-rehearsal' && c.donatedCompute===true,'Unsupported state version or mode');
   assert(typeof c.runId==='string' && /^[a-zA-Z0-9_-]{8,80}$/.test(c.runId),'Invalid run ID');
   boundedText(c.org,'organization',120); boundedText(c.mission,'mission',4000);

@@ -79,7 +79,11 @@ server performs inference, respects output limits or produces valid structured d
 The next explicitly bounded run exercises those paths. The server must support single
 text-only JSON-object responses, max_tokens and a normal stop finish reason. The
 loopback provider accepts no credentials, remote URLs, redirects, tools, shell commands
-or model-controlled endpoints. A local network proxy may itself use a
+or model-controlled endpoints. It opens direct one-shot HTTP connections to literal
+loopback, independent of ambient HTTP(S)_PROXY/NODE_USE_ENV_PROXY or the global
+fetch dispatcher. Both response size (64 KiB) and the operator-configured call
+time are bounded; an aborted, interrupted, malformed or redirected response is
+not accepted as a research decision. A local network proxy may itself use a
 hosted provider: the operator must establish how its inference is funded. Prefer a
 verified on-device server if no external data transfer or paid compute has been
 approved. For example, [Ollama's documented compatibility API](https://docs.ollama.com/api/openai-chat-completions)

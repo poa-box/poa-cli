@@ -1,14 +1,15 @@
 # Local Argus II operator input assembly
 
 The operator helper only assembles the two strict input JSON files used by
-the read-only pin planner and live scope preparer. It is **not** a deployment,
+the read-only Static setup planner and live scope preparer. It is **not** a deployment,
 key-creation, signing, funding, receipt verification or authorization tool.
 It makes no network calls and does not open or check the existence of any
 actor profile or credential. It prints an unverified local-input status,
 never an execution approval digest.
 
-Use the reviewed current-mirror Gnosis founding path described in the
-[founding configuration](README.md) and the separate pin runbook. The owner
+Use the reviewed direct Static Gnosis founding path after independently approved
+release activation described in the [founding configuration](README.md) and
+[Static setup runbook](PIN-RUNBOOK.md). The old mirror input/plan remains an explicit compatibility path only. The owner
 must approve each actual setup transaction, and independently verify actual
 code/source, governance effects, balances and receipts.
 
@@ -19,7 +20,7 @@ an owner-only root containing `public-manifest.json` and
 `runtime-config.json`. The new helper reads precisely these two files and
 checks that the three public addresses match the expected actor IDs/order,
 the founder is distinct, and the organization name and runtime configuration
-agree. It does not inspect private keys.
+agree, including the exact graph/brain/research-tools recipe `{version:1,brainMemoryVersion:1,researchToolsVersion:1}` for new direct Static launches. Explicit legacy mirror identities retain the older graphless configuration. It does not inspect private keys.
 
 Use normalized **absolute, real paths** (e.g. `ROOT="$(cd "$ROOT" && pwd -P)"`).
 The root, state and output parent directories must be owner-only, and input
@@ -29,9 +30,9 @@ destination if one already exists. Keep outputs private even though the pin
 input contains public identifiers, because the live seed contains local
 profile path references.
 
-## 2. Assemble the unsigned pin planner input
+## 2. Assemble the unsigned Static setup input
 
-After the separately approved mirror genesis, obtain its **actual finalized**
+After the separately approved direct Static genesis, obtain its **actual finalized**
 transaction hash and bytes32 organization ID. Supply them explicitly along
 with the reviewed desired participation issuance limits and governance timing
 values. The helper does not independently prove that the supplied hashes
@@ -43,7 +44,7 @@ Set each shell variable below to the actual reviewed value; **there are no
 default authorization amounts or suggested production fee values**.
 
 ```sh
-node examples/argus2/prepare-argus2-launch-input.mjs pin \
+node examples/argus2/prepare-argus2-launch-input.mjs setup \
   --identity-root "$ROOT" \
   --org-id "$ACTUAL_ORG_ID" \
   --genesis-tx-hash "$FINALIZED_GENESIS_TX_HASH" \
@@ -53,7 +54,7 @@ node examples/argus2/prepare-argus2-launch-input.mjs pin \
   --min-vote-minutes "$REVIEWED_MIN_VOTE_MINUTES" \
   --review-delay-seconds "$REVIEWED_REVIEW_DELAY_SECONDS" \
   --execution-window-seconds "$REVIEWED_EXECUTION_WINDOW_SECONDS" \
-  --out "$ROOT/public-pin-input.json"
+  --out "$ROOT/public-setup-input.json"
 ```
 
 The expected charter fields (Research Member, threshold 51, capacity 5,
@@ -62,13 +63,13 @@ are **expected** rather than observed contract state. The issuance and
 timing values are explicitly chosen within the tested envelope, never
 silently inferred from the current chain.
 
-Then run the **separate read-only** pin planner, which must observe and
+Then run the **separate read-only** Static setup planner, which must observe and
 verify the actual finalized genesis, exact modules, fresh role/governance
 state and reviewed release before it produces an unsigned proposal:
 
 ```sh
 node examples/argus2/prepare-argus2-pin-plan.cjs \
-  "$ROOT/public-pin-input.json" "$ROOT/unsigned-pin-plan.json"
+  "$ROOT/public-setup-input.json" "$ROOT/unsigned-setup-plan.json"
 ```
 
 Do not proceed if that verification fails. Review the exact unsigned
@@ -89,19 +90,19 @@ node packages/agent/scripts/argus2/cli.mjs init \
 The corpus flag is optional. The output seed never contains the corpus,
 research context, a private key or an authorization digest. The later
 live manifest binds the actual checkpoint configuration hash, including
-any corpus.
+any corpus and the exact graph, brain and research-tools configuration.
 
-After the independently authorized and successfully finalized setup/pin
-ballot(s), supply the real finalization transaction hash(es) **in proposal
-ID order, no gaps**. Repeat `--setup-finalization` for each hash (1–8 for
-the current mirror transition). The helper checks syntax/uniqueness and
-matches the prior pin input identities and planned issuance limits; it
+After the independently authorized and successfully finalized two-call setup
+ballot (proposal ID 0), supply its one real finalization transaction hash.
+The direct Static path requires exactly one such hash, not a six-pin migration.
+The separate legacy mirror compatibility path permits 1–8 in proposal order. The helper checks syntax/uniqueness and
+matches the prior setup input identities and planned issuance limits; it
 cannot determine finalization or transaction order offline.
 
 ```sh
 node examples/argus2/prepare-argus2-launch-input.mjs live-seed \
   --identity-root "$ROOT" --state "$STATE" \
-  --pin-input "$ROOT/public-pin-input.json" \
+  --setup-input "$ROOT/public-setup-input.json" \
   --registry "$REVIEWED_ACTUAL_REGISTRY_ADDRESS" \
   --rpc "$REVIEWED_ROOT_HTTPS_RPC" \
   --setup-finalization "$FINALIZED_SETUP_TX_HASH" \
@@ -149,7 +150,7 @@ node packages/agent/scripts/argus2/live-cli.mjs check \
 Those commands must derive the actual genesis hash, contract bindings/code
 hashes, actor nonces, finalized setup receipts, issuance state and other
 postconditions. Compare actual observed issuance, timing and setup proposal
-effects against the reviewed pin input; do not rely solely on a passing check.
+effects against the reviewed setup input; do not rely solely on a passing check.
 Neither this assembly helper nor successful read-only preparation proves
 independently reviewed source identity. Follow the
 [experimental live transport guide](../../packages/agent/docs/argus2-live.md)

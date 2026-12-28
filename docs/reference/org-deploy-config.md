@@ -45,6 +45,7 @@ a documented default.
     }
   ],
   "autoUpgrade": true,
+  "passkeyEnabled": true,
   "hybridVoting": {
     "thresholdPct": 51,
     "classes": [
@@ -180,6 +181,7 @@ a documented default.
 | `description` | string | no | `""` | Org description; pinned to IPFS as part of the metadata blob. |
 | `links` | `{name,url}[]` | no | `[]` | Social/website links; each gets an `index` and is pinned with the metadata. |
 | `autoUpgrade` | boolean | no | `true` | If true, org module proxies follow the protocol's `SwitchableBeacon` and pick up new implementations automatically. If false, beacons are pinned to the deploy-time implementation. See `pop org status` for the live per-module view. |
+| `passkeyEnabled` | boolean | no | `true` | Set explicitly to `false` for ordinary EOA-only genesis; omission preserves existing passkey support. Other types are rejected. |
 
 ## `hybridVoting` — N-class hybrid voting
 
@@ -359,7 +361,7 @@ verified against `src/abi/OrgDeployerNew.json` + contracts `OrgDeployer.sol`):
 `hybridQuorum`, `ddQuorum`, `tokenName`, `tokenSymbol`.
 
 Most of these are derived by the CLI (IDs, hashes, the registration signature,
-the passkey/bootstrap defaults); the config file above supplies the rest.
+the bootstrap and optional passkey defaults); the config file above supplies the rest.
 
 ## Related
 

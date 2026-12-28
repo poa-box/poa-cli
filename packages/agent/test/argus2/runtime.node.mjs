@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { loopback,readBody,json } from './loopback-fixture.mjs';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -153,14 +154,13 @@ test('provider loopback restriction rejects SSRF, credentials, redirects and arb
 });
 test('local provider sends no tool/key fields, parses bounded text and reported usage',async t=>{
   const {dir}=setup(t);const cp=loadState(dir),s=replay(cp),req=buildRequest(cp.config,s,nextAction(cp.config,s));
-  const original=globalThis.fetch;t.after(()=>globalThis.fetch=original);
-  globalThis.fetch=async(url,options)=>{
-    assert.equal(url,'http://127.0.0.1:11434/v1/chat/completions');assert.equal(options.redirect,'error');
-    const b=JSON.parse(options.body);assert.equal(b.model,'local-test');assert.equal(b.max_tokens,600);assert.ok(!('tools' in b));assert.ok(!options.headers.authorization);
+  const {endpoint}=await loopback(t,async(incoming,res)=>{
+    assert.equal(incoming.url,'/v1/chat/completions');assert.equal(incoming.method,'POST');
+    const b=JSON.parse(await readBody(incoming));assert.equal(b.model,'local-test');assert.equal(b.max_tokens,600);assert.ok(!('tools' in b));assert.ok(!incoming.headers.authorization);
     const out=await provider.generate(req);
-    return new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify(out.result)}}],usage:{prompt_tokens:6,completion_tokens:12}}));
-  };
-  const p=new LocalHttpProvider({endpoint:'http://127.0.0.1:11434/v1/chat/completions',model:'local-test'});
+    json(res,{choices:[{finish_reason:'stop',message:{content:JSON.stringify(out.result)}}],usage:{prompt_tokens:6,completion_tokens:12}});
+  });
+  const p=new LocalHttpProvider({endpoint,model:'local-test'});
   const response=await p.generate(req,{signal:AbortSignal.timeout(1000)});
   assert.deepEqual(response.usage,{inputTokens:6,outputTokens:12,source:'provider-reported'});
 });
@@ -237,14 +237,13 @@ test('transport cannot move to next inference on a missing or pending receipt',a
   assert.equal(calls,1);
 });
 test('provider list probe is read-only and explicitly not actual inference',async t=>{
-  const original=globalThis.fetch;t.after(()=>globalThis.fetch=original);
-  globalThis.fetch=async (url,options)=>{
-    assert.equal(String(url),'http://127.0.0.1:9000/v1/models');assert.equal(options.method,'GET');assert.equal(options.redirect,'error');
-    return new Response(JSON.stringify({data:[{id:'available-model'}]}));
-  };
-  const p=new LocalHttpProvider({endpoint:'http://127.0.0.1:9000/v1/chat/completions',model:'available-model'});
+  const {endpoint}=await loopback(t,(incoming,res)=>{
+    assert.equal(incoming.url,'/v1/models');assert.equal(incoming.method,'GET');
+    json(res,{data:[{id:'available-model'}]});
+  });
+  const p=new LocalHttpProvider({endpoint,model:'available-model'});
   const result=await p.probe();assert.equal(result.available,true);assert.equal(result.inferenceVerified,false);
-  const missing=new LocalHttpProvider({endpoint:'http://127.0.0.1:9000/v1/chat/completions',model:'missing'});
+  const missing=new LocalHttpProvider({endpoint,model:'missing'});
   await assert.rejects(missing.probe(),/not advertised/);
 });
 test('private actor memory projection carries only own prior decisions across projects',async t=>{

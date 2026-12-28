@@ -19,14 +19,16 @@ function makeConfig(manifest) {
   if (!Array.isArray(manifest.agents) || manifest.agents.length !== 3) throw new Error('Initial launch requires exactly three independent public agent addresses');
   const agents = manifest.agents.map(address);
   if (new Set(agents).size !== agents.length || agents.includes(founder)) throw new Error('Agents must be distinct from each other and the deployer');
-  if (!['current-mirror','candidate-local'].includes(manifest.deploymentTarget)) throw new Error('Choose current-mirror or candidate-local explicitly');
+  if (!['release-static','current-mirror','candidate-local'].includes(manifest.deploymentTarget)) throw new Error('Choose release-static, current-mirror, or candidate-local explicitly');
   if (typeof manifest.autoUpgrade !== 'boolean') throw new Error('Choose explicitly: autoUpgrade true (mirror) or false (static)');
   if (manifest.deploymentTarget === 'current-mirror' && !manifest.autoUpgrade) throw new Error('Current live v21 stack rejects static deployment; use mirror or rehearse candidate locally');
+  if (manifest.deploymentTarget === 'release-static' && manifest.autoUpgrade) throw new Error('Reviewed direct Static genesis requires autoUpgrade false; no fallback');
   const config = {
     orgName: manifest.name,
     deployerUsername: manifest.deployerUsername.toLowerCase(),
     description: 'Autonomous research cooperative. Donated compute; bounded experiments and public evidence.',
     autoUpgrade: manifest.autoUpgrade,
+    passkeyEnabled: false,
     hybridVoting: { thresholdPct: 51, quorum: 2, classes: [{ strategy: 'DIRECT', slicePct: 100, quadratic: false, subjectIds: [] }] },
     directDemocracy: { thresholdPct: 51, quorum: 2 },
     roles: [{name:'Research Member',canVote:true,open:false,maxMembers:5,vouching:{enabled:true,quorum:2,voucherRoleIndex:0},distribution:{mintToDeployer:false,additionalWearers:agents}}],

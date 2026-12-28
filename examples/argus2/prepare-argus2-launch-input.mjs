@@ -88,12 +88,16 @@ export function loadIdentityMetadata(root) {
   const pub=readLocalJson(path.join(root,'public-manifest.json'),'Public identity manifest');
   const runtime=readLocalJson(path.join(root,'runtime-config.json'),'Runtime configuration');
   exact(pub,['name','deployerUsername','deployerAddress','agents','autoUpgrade','deploymentTarget'],'public manifest');
-  exact(runtime,['org','identities','mission','limits'],'runtime configuration');
+  exact(runtime,['org','identities','mission','limits',...(pub.deploymentTarget==='release-static'?['researchLoop']:[])],'runtime configuration');
+  if(pub.deploymentTarget==='release-static'){
+    exact(runtime.researchLoop,['version','brainMemoryVersion','researchToolsVersion'],'direct Static graph/brain config');
+    check(runtime.researchLoop.version===1&&runtime.researchLoop.brainMemoryVersion===1&&runtime.researchLoop.researchToolsVersion===1,'New direct Static launch requires exact graph, attributed brain and research experiment recipe versions');
+  }
   check(typeof pub.name==='string'&&/^[A-Za-z0-9][A-Za-z0-9 -]{2,47}$/.test(pub.name)&&runtime.org===pub.name,'Organization name mismatch');
   // UAR v4 accepts 1–64 ASCII letters/digits/underscore/hyphen and
   // normalizes case. The founder username is not copied into either output.
   check(typeof pub.deployerUsername==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(pub.deployerUsername),'Invalid public deployer username');
-  check(pub.deploymentTarget==='current-mirror'&&pub.autoUpgrade===true,'This setup helper is only for the reviewed current-mirror Gnosis founding path');
+  check((pub.deploymentTarget==='release-static'&&pub.autoUpgrade===false)||(pub.deploymentTarget==='current-mirror'&&pub.autoUpgrade===true),'Use direct release-static or explicit current-mirror Gnosis identities; no fallback');
   const founder=address(pub.deployerAddress);
   check(Array.isArray(pub.agents)&&pub.agents.length===ACTORS.length,'Exactly three public agent addresses required');
   const agents=pub.agents.map(address);
@@ -108,8 +112,8 @@ export function loadIdentityMetadata(root) {
   // The canonical state validator enforces all ranges, identity rules and
   // bounded mission/persona strings. This is schema-only, never a run ID.
   validateConfig({version:VERSION,runId:'offline-schema-check',org:runtime.org,mission:runtime.mission,
-    actors,limits:runtime.limits,mode:'local-rehearsal',donatedCompute:true});
-  return {root,org:pub.name,founder,agents,actors,mission:runtime.mission,limits:runtime.limits};
+    actors,limits:runtime.limits,mode:'local-rehearsal',donatedCompute:true,...(runtime.researchLoop?{researchLoop:runtime.researchLoop}:{})});
+  return {root,deploymentTarget:pub.deploymentTarget,org:pub.name,founder,agents,actors,mission:runtime.mission,limits:runtime.limits,researchLoop:runtime.researchLoop};
 }
 export function makePinInput(meta,values) {
   exact(values,['orgId','genesisTxHash','bootstrapVoteMinutes','epochCap','maxAward','bindingTiming'],'pin inputs');
@@ -123,12 +127,13 @@ export function makePinInput(meta,values) {
     reviewDelaySeconds:num(b.reviewDelaySeconds,0,86400,'review delay seconds'),
     executionWindowSeconds:num(b.executionWindowSeconds,600,86400,'finite execution window seconds'),
   };
-  return {orgId,genesisTxHash,founder:meta.founder,agents:meta.agents,...CHARTER,
+  return {orgId,genesisTxHash,founder:meta.founder,agents:meta.agents,...CHARTER,...(meta.deploymentTarget==='release-static'?{deploymentTarget:'release-static'}:{}),
     bootstrapVoteMinutes:num(values.bootstrapVoteMinutes,10,1440,'bootstrap vote minutes'),
     epochCap:values.epochCap,maxAward:values.maxAward,bindingTiming};
 }
 function verifiedPinInput(meta,raw){
-  exact(raw,PIN_FIELDS,'prior pin input');
+  exact(raw,meta.deploymentTarget==='release-static'?[...PIN_FIELDS,'deploymentTarget']:PIN_FIELDS,'prior setup input');
+  check(meta.deploymentTarget!=='release-static'||raw.deploymentTarget==='release-static','Prior setup target differs from direct Static identity manifest');
   check(eq(address(raw.founder),meta.founder)&&Array.isArray(raw.agents)&&raw.agents.length===ACTORS.length
     &&raw.agents.every((a,i)=>eq(address(a),meta.agents[i])),'Prior pin input identities differ');
   for(const [k,v] of Object.entries(CHARTER))check(raw[k]===v,'Prior pin input differs from expected founding charter');
@@ -146,6 +151,8 @@ function freshState(meta,dir){
   check(checkpoint.events.length===0&&['local-chain-evidence.json','live-chain-evidence.json','.run-lock','.cooperative-lock']
     .every(file=>!existsEntry(path.join(dir,file))),'Use a fresh unlocked runtime checkpoint before any research or receipt binding');
   check(c.org===meta.org&&c.mission===meta.mission&&digest(c.limits)===digest(meta.limits)
+    &&(c.researchLoop===undefined)===(meta.researchLoop===undefined)
+    &&(c.researchLoop===undefined||digest(c.researchLoop)===digest(meta.researchLoop))
     &&Array.isArray(c.actors)&&c.actors.length===ACTORS.length
     &&c.actors.every((a,i)=>a.id===meta.actors[i].id&&a.persona===meta.actors[i].persona&&eq(a.address,meta.actors[i].address)),
     'Fresh runtime checkpoint does not match identity/configuration manifests');
@@ -161,8 +168,8 @@ export function makeLiveSeed(meta,stateDir,priorPin,values){
   try{rpc=verifyRpcUrl(values.rpc);}catch{throw new Error('Explicit credential-free root HTTPS RPC required');}
   const registry=address(values.registry);
   check(![meta.founder,...meta.agents].some(a=>eq(a,registry)),'Registry cannot be a founder or agent EOA');
-  check(Array.isArray(values.bootstrapFinalizations)&&values.bootstrapFinalizations.length>=1&&values.bootstrapFinalizations.length<=8,
-    'Current mirror launch needs 1–8 actual finalized setup transaction hashes, in proposal ID order');
+  check(Array.isArray(values.bootstrapFinalizations)&&values.bootstrapFinalizations.length>=1&&values.bootstrapFinalizations.length<=(meta.deploymentTarget==='release-static'?1:8),
+    'Direct Static launch needs exactly one actual finalized setup receipt; explicit legacy mirror needs 1–8 in proposal ID order');
   const bootstrapFinalizations=values.bootstrapFinalizations.map(x=>hash(x,'setup finalization transaction hash'));
   check(new Set(bootstrapFinalizations).size===bootstrapFinalizations.length&&!bootstrapFinalizations.includes(pin.genesisTxHash),
     'Duplicate setup finalization or reused genesis hash');
@@ -193,15 +200,15 @@ export function makeLiveSeed(meta,stateDir,priorPin,values){
 
 const PIN_OPTIONS=['identity-root','org-id','genesis-tx-hash','bootstrap-vote-minutes','epoch-cap-raw','max-award-raw',
   'min-vote-minutes','review-delay-seconds','execution-window-seconds','out'];
-const LIVE_OPTIONS=['identity-root','state','pin-input','registry','rpc','setup-finalization','not-before-ms','expires-at-ms',
+const LIVE_OPTIONS=['identity-root','state','pin-input','setup-input','registry','rpc','setup-finalization','not-before-ms','expires-at-ms',
   'task-payout-raw','max-tx-gas','vote-execute-gas','max-fee-per-gas-wei','max-priority-fee-per-gas-wei',
   'max-total-gas-wei','max-actor-gas-wei','confirmations','out'];
 const HELP=`Offline Argus II operator input assembly — no verification or transactions.
-  pin --identity-root ABS_DIR --org-id BYTES32 --genesis-tx-hash BYTES32
+  setup --identity-root ABS_DIR --org-id BYTES32 --genesis-tx-hash BYTES32
       --bootstrap-vote-minutes N --epoch-cap-raw WEI --max-award-raw WEI
       --min-vote-minutes N --review-delay-seconds N --execution-window-seconds N
       --out ABS_NEW_JSON
-  live-seed --identity-root ABS_DIR --state ABS_FRESH_STATE --pin-input ABS_JSON
+  live-seed --identity-root ABS_DIR --state ABS_FRESH_STATE --setup-input ABS_JSON
       --registry PUBLIC_ADDRESS --rpc ROOT_HTTPS_RPC
       --setup-finalization FINALIZED_TX_HASH [--setup-finalization NEXT_TX_HASH ...]
       --not-before-ms UNIX_MS --expires-at-ms UNIX_MS --task-payout-raw WEI
@@ -209,15 +216,15 @@ const HELP=`Offline Argus II operator input assembly — no verification or tran
       --max-priority-fee-per-gas-wei WEI --max-total-gas-wei WEI --max-actor-gas-wei WEI
       --confirmations N --out ABS_NEW_JSON
 Every authorization value is explicit; no approval digest or verification claim.
-Run the separate read-only pin planner and live manifest prepare/check before
+Run the separate read-only static setup planner and live manifest prepare/check before
 reviewing any execution. No actor profile or credential is opened.`;
 function integer(value,label) {
   check(typeof value==='string'&&/^(?:0|[1-9][0-9]{0,15})$/.test(value)&&Number.isSafeInteger(Number(value)),'Invalid explicit '+label);
   return Number(value);
 }
 function argumentsFor(argv) {
-  const mode=argv[0],allowed=mode==='pin'?PIN_OPTIONS:mode==='live-seed'?LIVE_OPTIONS:null;
-  check(allowed,'Choose pin or live-seed; see --help');
+  const mode=argv[0]==='setup'?'pin':argv[0],allowed=mode==='pin'?PIN_OPTIONS:mode==='live-seed'?LIVE_OPTIONS:null;
+  check(allowed,'Choose setup (pin alias) or live-seed; see --help');
   let parsed;
   try{parsed=parseArgs({args:argv.slice(1),tokens:true,strict:true,allowPositionals:false,
     options:Object.fromEntries(allowed.map(k=>[k,{type:'string',...(k==='setup-finalization'?{multiple:true}:{})}]))});}
@@ -225,8 +232,9 @@ function argumentsFor(argv) {
   const counts=new Map();
   for(const token of parsed.tokens){const n=(counts.get(token.name)??0)+1;counts.set(token.name,n);
     check(n===1||token.name==='setup-finalization','Duplicate scalar option');}
-  for(const k of allowed)check(Object.hasOwn(parsed.values,k)&&parsed.values[k]!==''&&parsed.values[k]!==undefined,
+  for(const k of allowed)if(k!=='pin-input'&&k!=='setup-input')check(Object.hasOwn(parsed.values,k)&&parsed.values[k]!==''&&parsed.values[k]!==undefined,
     'Missing explicit --'+k);
+  if(mode==='live-seed')check(Boolean(parsed.values['pin-input'])!==Boolean(parsed.values['setup-input']),'Provide exactly one --setup-input (legacy --pin-input alias)');
   return{mode,v:parsed.values};
 }
 export function main(argv) {
@@ -240,7 +248,7 @@ export function main(argv) {
         reviewDelaySeconds:integer(v['review-delay-seconds'],'review delay seconds'),
         executionWindowSeconds:integer(v['execution-window-seconds'],'execution window seconds')}});
   }else{
-    const pinInput=readLocalJson(v['pin-input'],'Prior pin input');
+    const pinInput=readLocalJson(v['setup-input']??v['pin-input'],'Prior setup input');
     result=makeLiveSeed(meta,v.state,pinInput,{rpc:v.rpc,registry:v.registry,bootstrapFinalizations:v['setup-finalization'],
       notBeforeMs:integer(v['not-before-ms'],'not-before milliseconds'),expiresAtMs:integer(v['expires-at-ms'],'expiry milliseconds'),
       taskPayoutRaw:v['task-payout-raw'],maxTxGas:integer(v['max-tx-gas'],'max tx gas'),voteExecuteGas:integer(v['vote-execute-gas'],'vote execute gas'),

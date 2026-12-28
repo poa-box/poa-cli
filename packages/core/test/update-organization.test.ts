@@ -437,6 +437,15 @@ describe('DEPLOY-SPONSORSHIP / DEPLOY-DD-TARGETS existing tuple compatibility', 
     const tuple = buildDeploymentParams(c, resolved())[21] as any[]; expect(tuple.slice(4, 7)).toEqual([0, 0, 0]);
     expect(tuple).not.toEqual(buildDeploymentParams(config(), resolved())[21]);
   });
+  it('keeps legacy passkey-enabled genesis default but encodes explicit EOA-only boolean unchanged', () => {
+    for (const enabled of [undefined, true, false]) {
+      const c = {...config(), passkeyEnabled: enabled};
+      const args = buildDeploymentParams(c, resolved());
+      expect(args[18]).toBe(enabled ?? true);
+    }
+    expect(() => buildDeploymentParams({...config(), passkeyEnabled: 0 as any}, resolved())).toThrow('passkeyEnabled must be a boolean');
+  });
+
   it('keeps omitted gas/whitelist CLI defaults, accepts omitted operator deliberately, and leaves disabled tuple untouched', () => {
     const c = config(); c.paymaster = { maxFeePerGas: '1', maxPriorityFeePerGas: '0', defaultBudgetCapPerEpoch: '0', defaultBudgetEpochLen: 0 };
     const pm = buildDeploymentParams(c, resolved())[21] as any[]; expect(pm.slice(4, 7)).toEqual([500000, 500000, 100000]); expect(pm[1]).toBe(true); expect(String(pm[0])).toBe(ethers.constants.MaxUint256.toString());

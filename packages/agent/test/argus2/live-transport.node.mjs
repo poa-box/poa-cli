@@ -10,13 +10,14 @@ import { FixtureProvider } from '../../scripts/argus2/providers.mjs';
 import { run } from '../../scripts/argus2/runner.mjs';
 import { replay } from '../../scripts/argus2/cooperative.mjs';
 import { runCooperativeWithTransport } from '../../scripts/argus2/transport-run.mjs';
-import { validateLiveManifest,manifestApproval,verifyRpcUrl,ScopedRpc } from '../../scripts/argus2/live-scope.mjs';
+import { validateLiveManifest,manifestApproval,verifyRpcUrl,ScopedRpc,requireReviewedLocalProxyRuntime,requireDirectSetupReceipt } from '../../scripts/argus2/live-scope.mjs';
 import { makeLiveTransport } from '../../scripts/argus2/live-transport.mjs';
 import { confirmedEnvelope,validateEvidence } from '../../scripts/argus2/live-evidence.mjs';
+import { REVIEWED_RELEASE } from '../../scripts/argus2/reviewed-release.mjs';
 const addr=n=>'0x'+n.toString(16).padStart(40,'0'),hash=n=>'0x'+n.toString(16).padStart(64,'0');
 const T=Date.UTC(2026,11,28,0,0,0);
-function template(){
- const config=newConfig({identities:PERSONAS.slice(0,3).map(([id,persona],i)=>({id,persona,address:addr(100+i)})),limits:{maxProjects:1,maxActions:16}});
+function template({withGraph=false,graphRecipe={version:1,brainMemoryVersion:1,researchToolsVersion:1}}={}){
+ const config=newConfig({identities:PERSONAS.slice(0,3).map(([id,persona],i)=>({id,persona,address:addr(100+i)})),limits:{maxProjects:1,maxActions:16},...(withGraph?{researchLoop:graphRecipe}:{})});
  const cp=genesis(config),binding=n=>({proxy:addr(n),proxyCodeHash:hash(n),beacon:addr(n+1),beaconCodeHash:hash(n+1),implementation:addr(n+2),implementationCodeHash:hash(n+2)});
  const m={version:1,purpose:'argus2-bounded-research',releaseSource:'9e152e2ab624f26ed5216eb17db37de9dcbbd21c',configHash:cp.configHash,runId:cp.config.runId,chainId:31337,rpc:'http://127.0.0.1:8545/',genesisHash:hash(900),orgId:hash(901),registry:binding(1),modules:Object.fromEntries(['authority','taskManager','voting','directVoting','executor','token'].map((x,i)=>[x,binding(10+i*3)])),actors:Object.fromEntries(config.actors.map((a,i)=>[a.id,{address:a.address,profile:'/isolated/actor'+i+'/.env',initialNonce:'0'}])),
   limits:{notBeforeMs:T-1000,expiresAtMs:T+3600_000,maxActions:16,maxProjects:1,taskPayoutRaw:'1000000000000000000',maxTxGas:2_000_000,voteExecuteGas:1_500_000,maxFeePerGasWei:'3000000000',maxPriorityFeePerGasWei:'1000000000',maxTotalGasWei:'100000000000000000',maxActorGasWei:'20000000000000000',confirmations:1},metadataPolicy:'fixed-labels-and-digest-only-no-publication',bootstrapFinalizations:[],issuance:{epoch:String(Math.floor(T/604800000)),epochCapRaw:'10000000000000000000',delegatedCapRaw:'2000000000000000000',initialUsedRaw:'0'}};
@@ -42,9 +43,20 @@ test('live manifest pins strict scope, explicit owner digest, bounded caps and e
  for(const [label,mutate] of mutations){const v=structuredClone(m);mutate(v);assert.throws(()=>valid(v,cp),undefined,label);assert.notEqual(manifestApproval(v),approval);}
 });
 test('production scope only Gnosis with explicitly reviewed root HTTPS endpoint; read-only RPC refuses writes',async t=>{
- const {m,cp}=template();
- const main={...m,chainId:100,rpc:'https://rpc.example.org/',limits:{...m.limits,confirmations:12}};
+ const {m,cp}=template({withGraph:true});
+ const r=REVIEWED_RELEASE.registry;
+ const main={...m,chainId:100,rpc:'https://rpc.example.org/',orgId:ethers.utils.id(cp.config.org.toLowerCase().replace(/\s+/g,'-')),genesisHash:REVIEWED_RELEASE.genesisHash,registry:{...m.registry,proxy:r.proxy,beacon:r.root,proxyCodeHash:r.proxyCodeHash,beaconCodeHash:r.beaconCodeHash,implementation:r.implementation,implementationCodeHash:r.runtimeHash},modules:Object.fromEntries(Object.entries(m.modules).map(([k,x])=>[k,{...x,implementation:REVIEWED_RELEASE.modules[k].implementation,implementationCodeHash:REVIEWED_RELEASE.modules[k].runtimeHash,beaconCodeHash:REVIEWED_RELEASE.modules[k].localBeaconRuntimeHash}])),bootstrapFinalizations:[{proposalId:'0',txHash:hash(55),blockHash:hash(56)}],issuance:{...m.issuance,epochCapRaw:'3000000000000000000',delegatedCapRaw:'1000000000000000000'},limits:{...m.limits,confirmations:12}};
  assert.equal(validateLiveManifest(main,cp,{now:T}),main);
+ const wrongOrg={...main,orgId:hash(999)};assert.throws(()=>validateLiveManifest(wrongOrg,cp,{now:T}),/organization ID/);
+ const wrongBeacon=structuredClone(main);wrongBeacon.modules.token.beaconCodeHash=hash(999);assert.throws(()=>validateLiveManifest(wrongBeacon,cp,{now:T}),/local beacon/);
+ const wrong=structuredClone(main);wrong.modules.token.implementationCodeHash=hash(999);assert.throws(()=>validateLiveManifest(wrong,cp,{now:T}),/Unreviewed Gnosis module/);
+ const foreign=structuredClone(main);foreign.registry.proxy=addr(999);assert.throws(()=>validateLiveManifest(foreign,cp,{now:T}),/registry binding/);
+ const noSetup={...main,bootstrapFinalizations:[]};assert.throws(()=>validateLiveManifest(noSetup,cp,{now:T}),/setup ballot/);
+ const excessive={...main,issuance:{...main.issuance,epochCapRaw:'3000000000000000001'}};assert.throws(()=>validateLiveManifest(excessive,cp,{now:T}),/phase-I/);
+ const previous={...main,registry:{...main.registry,implementation:r.legacyImplementation,implementationCodeHash:r.legacyRuntimeHash},modules:Object.fromEntries(Object.entries(main.modules).map(([k,x])=>[k,{...x,beaconCodeHash:REVIEWED_RELEASE.localBeaconRuntimeHash}]))};assert.equal(validateLiveManifest(previous,cp,{now:T}),previous);
+ const legacyCp=template().cp,graphless={...main,configHash:legacyCp.configHash,runId:legacyCp.config.runId};assert.throws(()=>validateLiveManifest(graphless,legacyCp,{now:T}),/graph\+brain\+research-tools recipe/);
+ assert.doesNotThrow(()=>validateLiveManifest({...graphless,registry:previous.registry,modules:previous.modules},legacyCp,{now:T}));
+ const oldGraphCp=template({withGraph:true,graphRecipe:{version:1,brainMemoryVersion:1}}).cp;assert.throws(()=>validateLiveManifest({...main,configHash:oldGraphCp.configHash,runId:oldGraphCp.config.runId},oldGraphCp,{now:T}),/research-tools recipe/);
  assert.throws(()=>validateLiveManifest({...main,chainId:42161},cp,{now:T}),/Gnosis/);
  assert.throws(()=>validateLiveManifest({...main,limits:{...main.limits,confirmations:1}},cp,{now:T}),/confirmation/);
  for(const url of ['https://name:secret@rpc.example.org','https://rpc.example.org/path-token','https://rpc.example.org/?x=y','http://rpc.example.org','https://localhost/'])assert.throws(()=>verifyRpcUrl(url));
@@ -87,7 +99,7 @@ test('owner deadline blocks inference after a slow scope check',async t=>{
 });
 test('pending live evidence reservation and portability blocks standalone inference',async t=>{
  const base=fs.mkdtempSync(path.join(os.tmpdir(),'argus2-evidence-'));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
- const {cp,m}=template(),dir=path.join(base,'state');createState(dir,cp.config);
+ const {cp,m}=template({withGraph:true}),dir=path.join(base,'state');createState(dir,cp.config);
  await run(dir,new FixtureProvider(),{steps:1});
  const state=loadState(dir),event=state.events.find(x=>x.type==='action.applied'),a=event.data.action;
  const pending={kind:a.kind,actor:a.actor,project:a.project,eventHash:event.hash,nonce:'0',gasLimit:'100000',maxFeePerGasWei:'3000000000',maxPriorityFeePerGasWei:'1000000000',reservedGasWei:'300000000000000',built:{tx:{to:m.modules.voting.proxy,data:'0x1234',value:'0x0'}},computedHash:hash(123)};
@@ -107,9 +119,13 @@ test('operator live CLI requires independent chain and hosted-data/cost consent 
  const {fileURLToPath}=await import('node:url');
  const {selectLiveProvider}=await import('../../scripts/argus2/live-provider.mjs');
  const base=fs.mkdtempSync(path.join(os.tmpdir(),'argus2-dual-consent-'));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
- const {cp,m}=template(),dir=path.join(base,'state');createState(dir,cp.config);
+ const {cp,m}=template({withGraph:true}),dir=path.join(base,'state');createState(dir,cp.config);
  const now=Date.now(),epoch=BigInt(Math.floor(now/604800000)),expiry=Math.min(now+60_000,Number((epoch+1n)*604800000n-1n));
  m.chainId=100;m.rpc='https://127.0.0.1:1/';m.limits.confirmations=12;m.limits.notBeforeMs=now-1000;m.limits.expiresAtMs=expiry;m.issuance.epoch=epoch.toString();
+ const reviewed=REVIEWED_RELEASE.registry;
+ m.genesisHash=REVIEWED_RELEASE.genesisHash;m.orgId=ethers.utils.id(cp.config.org.toLowerCase().replace(/\s+/g,'-'));Object.assign(m.registry,{proxy:reviewed.proxy,beacon:reviewed.root,proxyCodeHash:reviewed.proxyCodeHash,beaconCodeHash:reviewed.beaconCodeHash,implementation:reviewed.implementation,implementationCodeHash:reviewed.runtimeHash});
+ for(const [k,x] of Object.entries(REVIEWED_RELEASE.modules))Object.assign(m.modules[k],{implementation:x.implementation,implementationCodeHash:x.runtimeHash,beaconCodeHash:x.localBeaconRuntimeHash});
+ m.bootstrapFinalizations=[{proposalId:'0',txHash:hash(55),blockHash:hash(56)}];m.issuance.epochCapRaw='3000000000000000000';m.issuance.delegatedCapRaw='1000000000000000000';
  // Reserved loopback port and preloaded mock fetch: no actual network
  // operation is allowed in this test. The marker proves the coordinator
  // reached its first read-only scope check, NOT that it contacted a chain.
@@ -132,4 +148,29 @@ test('operator live CLI requires independent chain and hosted-data/cost consent 
  assert.throws(()=>selectLiveProvider({provider:'fixture'}),/requires explicit/);
  assert.throws(()=>selectLiveProvider({provider:'local-http',endpoint:'http://127.0.0.1:1/v1/chat/completions',model:'test','allow-external-inference':true}),/only permitted/);
  const local=selectLiveProvider({endpoint:'http://127.0.0.1:1/v1/chat/completions',model:'test'});assert.equal(local.label,'local-http:test');
+});
+
+test('reviewed local proxy template rejects mutated bytecode or a second/wrong beacon reference',()=>{
+ // Actual normalized BeaconProxy runtime from the verified Gnosis source block;
+ // only the immutable address is varied in this pure fixture.
+ const template='0x60806040819052635c60da1b60e01b81526020906004817f00000000000000000000000000000000000000000000000000000000000000006001600160a01b03165afa801560a2575f901560d1575060203d602011609c575b601f19601f820116608001906080821067ffffffffffffffff83111760885760849160405260800160ad565b60d1565b634e487b7160e01b5f52604160045260245ffd5b503d6058565b6040513d5f823e3d90fd5b602090607f19011260cd576080516001600160a01b038116810360cd5790565b5f80fd5b5f8091368280378136915af43d5f803e1560e9573d5ff35b3d5ffdfea164736f6c6343000821000a';
+ assert.equal(ethers.utils.keccak256(template),REVIEWED_RELEASE.normalizedLocalProxyRuntimeHash);
+ const beacon=addr(777),word='0'.repeat(24)+beacon.slice(2),code=template.replace('0'.repeat(64),word);
+ assert.doesNotThrow(()=>requireReviewedLocalProxyRuntime(code,beacon));
+ for(const bad of ['0x61'+code.slice(4),code+word,template])assert.throws(()=>requireReviewedLocalProxyRuntime(bad,beacon),/template/);
+ assert.throws(()=>requireReviewedLocalProxyRuntime(code,addr(778)),/template/);
+});
+
+test('direct setup receipt requires approved index, both canonical batches and exact issuance/timing effects',()=>{
+ const mod={voting:addr(101),executor:addr(102),token:addr(103)},I=ethers.utils.Interface;
+ const hv=new I(['event Winner(uint256 indexed id,uint256 indexed winningIdx,bool valid,bool executed,uint64 timestamp)','event ProposalExecuted(uint256 indexed id,uint256 indexed winningIdx,uint256 numCalls)','event BindingTimingSet(uint32 minimumVoteMinutes,uint32 reviewDelaySeconds,uint32 executionWindowSeconds)']);
+ const ex=new I(['event BatchExecuted(uint256 indexed proposalId,uint256 calls)']),pt=new I(['event IssuanceLimitsSet(uint256 epochCap,uint256 delegatedAwardCap)']);
+ const log=(address,iface,name,args)=>({address,...iface.encodeEventLog(iface.getEvent(name),args)});
+ const receipt={logs:[log(mod.voting,hv,'Winner',[0,0,true,true,123]),log(mod.voting,hv,'ProposalExecuted',[0,0,2]),log(mod.executor,ex,'BatchExecuted',[0,2]),log(mod.token,pt,'IssuanceLimitsSet',[3,1]),log(mod.voting,hv,'BindingTimingSet',[10,60,3600])]};
+ const issuance={epochCapRaw:'3',delegatedCapRaw:'1'},timing=[10,60,3600];
+ assert.doesNotThrow(()=>requireDirectSetupReceipt(receipt,mod,'0',issuance,timing));
+ for(const [i,bad] of [[0,log(mod.voting,hv,'Winner',[0,1,true,true,123])],[1,log(mod.voting,hv,'ProposalExecuted',[0,0,3])],[2,log(mod.executor,ex,'BatchExecuted',[0,1])],[3,log(mod.token,pt,'IssuanceLimitsSet',[4,1])],[4,log(mod.voting,hv,'BindingTimingSet',[10,0,3600])]]){
+  const r=structuredClone(receipt);r.logs[i]=bad;assert.throws(()=>requireDirectSetupReceipt(r,mod,'0',issuance,timing),/Direct Static setup/);
+ }
+ const missing=structuredClone(receipt);missing.logs.pop();assert.throws(()=>requireDirectSetupReceipt(missing,mod,'0',issuance,timing));
 });

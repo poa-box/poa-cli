@@ -81,6 +81,8 @@ export interface OrgDeployConfig {
   /** Optional #194 reward ceilings, exact raw 18-decimal PT units (not money). */
   issuanceLimits?: { epochCapRaw: string; delegatedAwardCapRaw: string; creatorRewardCapRaw: string };
   autoUpgrade?: boolean;
+  /** Defaults to true for existing configs; explicitly false for ordinary EOA-only organizations. */
+  passkeyEnabled?: boolean;
   hybridVoting: {
     thresholdPct: number;
     quorum?: number;
@@ -193,6 +195,7 @@ export function validateOrgDeployConfig(config: OrgDeployConfig): void {
       && (typeof config.deployerUsername !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(config.deployerUsername))) {
     invalid('deployerUsername must contain 1–64 ASCII letters, digits, underscores or hyphens');
   }
+  if (config.passkeyEnabled !== undefined && typeof config.passkeyEnabled !== 'boolean') invalid('passkeyEnabled must be a boolean');
   buildOrgDeployMetadata({ description: config.description, links: config.links, ...config.metadata });
   if (!Array.isArray(config.roles) || config.roles.length < 1 || config.roles.length > 16) invalid('roles must contain 1–16 authority roles');
   if (!config.hybridVoting || !Array.isArray(config.hybridVoting.classes) || !config.hybridVoting.classes.length) invalid('hybridVoting.classes is required');
@@ -520,7 +523,7 @@ export function buildDeploymentParams(
     groups,                                                  // GroupConfig[]
     roleAssignments,                                         // RoleAssignments struct
     config.metadataAdminRoleIndex ?? ethers.constants.MaxUint256, // uint256
-    true,                                                    // bool passkeyEnabled
+    config.passkeyEnabled ?? true,                           // bool passkeyEnabled
     [config.educationHub?.enabled ?? true],                  // EducationHubConfig struct
     config.bootstrap ? buildBootstrapConfig(config.bootstrap, roleCount) : [[], []],
     paymasterConfig,                                         // PaymasterConfig struct

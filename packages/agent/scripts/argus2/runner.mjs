@@ -17,6 +17,7 @@ export async function run(dir,provider,{steps=8,wallBudgetMs,coordinatorToken}={
     let cp=loadState(dir);let s=replay(cp);
     const wall=Math.min(wallBudgetMs??Infinity,cp.config.limits.maxWallMs);
     const started=Date.now();let done=0;
+    const idle=()=>s.researchLoop?.cycles.at(-1)?.stage==='awaiting-independent-volunteers'?'awaiting-independent-volunteers':'quiescent';
     const finish=(reason)=>({reason,actionsThisRun:done,state:s,checkpointHead:cp.events.at(-1)?.hash??cp.configHash});
     if(isStopped(dir))return finish('owner-stopped');
     if(s.pending)return finish('uncertain-inference-requires-owner-reconciliation');
@@ -25,14 +26,15 @@ export async function run(dir,provider,{steps=8,wallBudgetMs,coordinatorToken}={
       if(Date.now()-started>=wall)return finish('wall-time-limit');
       if(s.actions>=cp.config.limits.maxActions)return finish('action-limit');
       const action=nextAction(cp.config,s);
-      if(!action)return finish('quiescent');
+      if(!action)return finish(idle());
       if(action.needsInference){
         if(s.providerCalls>=cp.config.limits.maxProviderCalls)return finish('provider-call-limit');
         // No IO before validating the deterministic action and fixed prompt.
         const request=buildRequest(cp.config,s,action);
         const requestId=requestIdFor(cp.config,s,action);
         appendEvent(cp,'inference.requested',{requestId,action,provider:provider.label,
-          ...(request.researchEvidence?{researchEvidence:request.researchEvidence}:{})});
+          ...(request.researchEvidence?{researchEvidence:request.researchEvidence}:{}),
+          ...(request.loopEvidence?{loopEvidence:request.loopEvidence}:{})});
         s=replay(cp);
         saveState(dir,cp);
         // Owner can create STOP while the generation is in flight. Check before
@@ -49,7 +51,7 @@ export async function run(dir,provider,{steps=8,wallBudgetMs,coordinatorToken}={
           const response=await Promise.race([provider.generate(request,{signal:controller.signal}),abort]);
           if(isStopped(dir))return finish('owner-stopped-pending-inference');
           if(controller.signal.aborted||Date.now()-started>=wall)return finish('wall-time-limit-pending-inference');
-          const result=validateResult(action,response.result,request.researchEvidence?.excerptIds??null);
+          const result=validateResult(action,response.result,request.researchEvidence?.excerptIds??null,!!cp.config.researchLoop,cp.config.researchLoop?.researchToolsVersion===1);
           const usage=validateUsage(response.usage);
           // Apply on a detached copy; partial validation cannot corrupt current
           // persisted state. Commit result and action together in one atomic file.
@@ -74,6 +76,6 @@ export async function run(dir,provider,{steps=8,wallBudgetMs,coordinatorToken}={
         saveState(dir,next);cp=next;s=nextState;done++;
       }
     }
-    return finish(nextAction(cp.config,s)===null&&s.actions<cp.config.limits.maxActions?'quiescent':'step-limit');
+    return finish(nextAction(cp.config,s)===null&&s.actions<cp.config.limits.maxActions?idle():'step-limit');
   },coordinatorToken);
 }

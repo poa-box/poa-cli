@@ -10,11 +10,12 @@ import { FixtureProvider,LocalHttpProvider } from './providers.mjs';
 import { RemoteHttpProvider } from './providers-remote.mjs';
 import { planPoa,discoverCapabilities,auditPlan } from './poa-plan.mjs';
 import { loadResearchCorpus,researchCorpusSummary } from './research-corpus.mjs';
+import { validateLoopConfig } from './research-loop.mjs';
 import { exportResearchDossier } from './research-dossier.mjs';
 
 const HELP=`Argus II — bounded research rehearsal (this command has no live chain; optional hosted inference may incur charges)
 
-  init --state DIR [--org NAME] [--members 3..5] [--config FILE] [--corpus-manifest PUBLIC_FILE]
+  init --state DIR [--org NAME] [--members 3..5] [--config FILE] [--corpus-manifest PUBLIC_FILE] [--research-loop]
   run --state DIR [--steps N] [--provider fixture|local-http|remote-http] [--endpoint URL --model NAME]
     remote-http additionally requires --allow-external-inference [--token-limit-field max_completion_tokens|max_tokens]
   provider-check --state DIR [--provider local-http|remote-http] --endpoint URL --model NAME
@@ -32,6 +33,7 @@ const HELP=`Argus II — bounded research rehearsal (this command has no live ch
   local-run --state DIR --fixture FILE --confirm-local-chain [--steps N] [--advance-test-clock] [--provider fixture|local-http|remote-http] [--endpoint URL --model NAME]
     remote-http additionally requires --allow-external-inference [--token-limit-field max_completion_tokens|max_tokens]
 
+The versioned --research-loop enables adaptive feedback, attributed brain and optional deterministic research tools.
 The optional public corpus is explicitly supplied by the owner and hash-verified at init.
 Research dossiers are private local journal evidence, never published or executed.
 Default run uses a deterministic fixture; it is NOT an AI model or on-chain execution.
@@ -53,12 +55,12 @@ const opts={
  state:{type:'string'},org:{type:'string'},members:{type:'string'},config:{type:'string'},
  steps:{type:'string'},provider:{type:'string'},endpoint:{type:'string'},model:{type:'string'},
  file:{type:'string'},cli:{type:'string'},fixture:{type:'string'},
- 'corpus-manifest':{type:'string'},'output-dir':{type:'string'},
+ 'corpus-manifest':{type:'string'},'output-dir':{type:'string'},'research-loop':{type:'boolean'},
  'confirm-local-chain':{type:'boolean'},'advance-test-clock':{type:'boolean'},
  'allow-external-inference':{type:'boolean'},'token-limit-field':{type:'string'},
 };
 const flags={
- init:['state','org','members','config','corpus-manifest'],run:['state','steps','provider','endpoint','model','allow-external-inference','token-limit-field'],
+ init:['state','org','members','config','corpus-manifest','research-loop'],run:['state','steps','provider','endpoint','model','allow-external-inference','token-limit-field'],
  'provider-check':['state','provider','endpoint','model','allow-external-inference','token-limit-field'],status:['state'],stop:['state'],resume:['state'],'abandon-pending':['state'],export:['state','file'],import:['state','file'],
  'research-dossier':['state','output-dir'],'poa-plan':['state','cli'],'chain-verify':['state','fixture'],'chain-replay':['state','fixture','steps','confirm-local-chain','advance-test-clock'],
  'local-run':['state','fixture','steps','confirm-local-chain','advance-test-clock','provider','endpoint','model','allow-external-inference','token-limit-field'],
@@ -88,12 +90,17 @@ async function main(argv){
   case 'init':{
     if(values.config&&(values.org||values.members))throw new Error('Use either --config or --org/--members');
     let options=values.config?readJson(need('config')):{org:values.org,members:int(values.members,3,'members')};
-    const allowed=['org','members','mission','identities','limits'];
+    const allowed=['org','members','mission','identities','limits','researchLoop'];
     if(Object.keys(options).some(k=>!allowed.includes(k)))throw new Error('Unexpected init config field');
+    if(values['research-loop']){
+      if(Object.hasOwn(options,'researchLoop'))validateLoopConfig(options.researchLoop);
+      options={...options,researchLoop:{version:1,brainMemoryVersion:1,researchToolsVersion:1}};
+    }
     if(values['corpus-manifest'])options={...options,researchCorpus:loadResearchCorpus(need('corpus-manifest'))};
     const cp=createState(dir,newConfig(options));
     result={version:cp.version,runId:cp.config.runId,mode:cp.config.mode,actors:cp.config.actors.map(({id,address})=>({id,address})),limits:cp.config.limits,
-      ...(cp.config.researchCorpus?{researchCorpus:researchCorpusSummary(cp.config.researchCorpus)}:{})};
+      ...(cp.config.researchCorpus?{researchCorpus:researchCorpusSummary(cp.config.researchCorpus)}:{}),
+      ...(cp.config.researchLoop?{researchLoop:cp.config.researchLoop}:{})};
     break;
   }
   case 'run':case 'local-run':{
