@@ -17,3 +17,10 @@ test('actual canonical CLI creates three distinct private local profiles once, p
  const original=fs.readFileSync(out.publicManifest);assert.notEqual(invoke(root,['--create-local-keys']).status,0);assert.deepEqual(fs.readFileSync(out.publicManifest),original);
  }finally{fs.rmSync(parent,{recursive:true,force:true})}
 });
+
+test('founder username accepts and normalizes actual registry syntax',()=>{
+ const {options}=require('./prepare-local-identities.cjs');
+ const argv=['--root',path.resolve(os.tmpdir(),'disposable-root'),'--org','Argus II','--deployer-address',founder,'--deployer-username'];
+ for(const name of ['A','Hudson-Headley','A'.repeat(64)])assert.equal(options([...argv,name]).deployerUsername,name.toLowerCase());
+ for(const name of ['','a'.repeat(65),'a b','badé'])assert.throws(()=>options([...argv,name]));
+});

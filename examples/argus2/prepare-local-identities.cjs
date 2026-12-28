@@ -21,10 +21,10 @@ function options(argv) {
   if (v.help) return null;
   if (!v.root || !path.isAbsolute(v.root) || path.resolve(v.root)===path.parse(v.root).root) throw new Error('An explicit absolute new --root path is required');
   if (!v.org || !/^[A-Za-z0-9][A-Za-z0-9 -]{2,47}$/.test(v.org)) throw new Error('Specify a fresh organization name (3–48 simple characters)');
-  if (!v['deployer-username'] || !/^[a-z0-9_]{3,24}$/.test(v['deployer-username'])) throw new Error('Specify the actual public deployer username');
+  if (!v['deployer-username'] || !/^[A-Za-z0-9_-]{1,64}$/.test(v['deployer-username'])) throw new Error('Specify the actual public deployer username');
   if (v['create-local-keys']===true && ['1','true'].includes(String(process.env.POP_READONLY).toLowerCase())) throw new Error('Read-only environment cannot create keys');
   if (Object.hasOwn(process.env,'POP_PRIVATE_KEY') || Object.hasOwn(process.env,'POP_ENV_FILE') || Object.hasOwn(process.env,'POP_PROFILE_FILE')) throw new Error('Clear inherited wallet selection before initializing agents');
-  return {root:path.resolve(v.root),org:v.org,deployerAddress:checkedAddress(v['deployer-address']),deployerUsername:v['deployer-username'],create:v['create-local-keys']===true};
+  return {root:path.resolve(v.root),org:v.org,deployerAddress:checkedAddress(v['deployer-address']),deployerUsername:v['deployer-username'].toLowerCase(),create:v['create-local-keys']===true};
 }
 function main(argv) {
   const cfg=options(argv);
