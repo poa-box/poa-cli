@@ -1,13 +1,13 @@
 {
-  "scope": "ACTUAL disposable local fork chain31337, Gnosis block50,016,691. Pre-setup collected facts and exact same immutable/authority/token readbacks immediately after nine-call setup; known high-index test addresses only. These are NOT real deployed Argus addresses. Shared factory pointers match exact anchor trace and two current public RPCs.",
+  "scope": "ACTUAL pre-pin collected read-only facts from pristine disposable Gnosis fork block50,016,691, local chain31337; no real deployed Argus addresses. Exact generated nine-call payload matched prior independent successful local fixture. All factory/candidate/proxy/Hub checks and zero sponsorship verified before any governance proposal.",
   "input": {
     "orgId": "0x8ef8b43fa621d3ad8e27b9ff9b11f798f60ce61d8cc8064a40e51bda97696e06",
-    "genesisTxHash": "0xc4f5b80cbc0dd1f8528b9f3062433ed94c39232f5d7a4b62a4bc5050fc8a1e6c",
+    "genesisTxHash": "0xc9cb31f90fceb9d28e814d6a381a3d3da807ac16656a707e57b3a37042cd862d",
     "founder": "0xCF9A0240c156bCC5c65BD80d86cae9fcf4F94744",
     "agents": [
-      "0xD7932CE865275be97001A0574441d79b143820EC",
-      "0x1B57AA13e2D5a553e8FfA5f4e94Fc995B73cA632",
-      "0xA5b250991e7B2aDB69b04338e5CCf9cFA3dC266a"
+      "0xB2D22143F2fe299795b7C0AFebCaa8B87D0EDe14",
+      "0xe522a31acEe8f09873F2C942d1b85e997DB0FB38",
+      "0xbb2ba6401db79B7d9bDd02D25695A738d64348ee"
     ],
     "roleName": "Research member",
     "threshold": 51,
@@ -25,20 +25,20 @@
   "facts": {
     "block": {
       "number": "0x2fb31b4",
-      "hash": "0xbaa550cebc39df99c5391b9ba4d2a7ae6358f824aebac20960ecf0427bba13d5",
-      "timestamp": "0x6b31ffb0"
+      "hash": "0xccf269832a50d808a5071bfc6e682e0ef3094fc347a2f40fbd503454792a6dac",
+      "timestamp": "0x6b31ffa8"
     },
     "genesis": {
-      "hash": "0xc4f5b80cbc0dd1f8528b9f3062433ed94c39232f5d7a4b62a4bc5050fc8a1e6c",
+      "hash": "0xc9cb31f90fceb9d28e814d6a381a3d3da807ac16656a707e57b3a37042cd862d",
+      "txValue": "0x0",
+      "selector": "0x972034ae",
       "block": "0x2fb31b4",
       "executor": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
       "orgId": "0x8ef8b43fa621d3ad8e27b9ff9b11f798f60ce61d8cc8064a40e51bda97696e06",
       "admin": "7152103960123143941805562667128971723327903502847165312220155346945",
       "role": "7152103960123143941805562667128971723327903502847165312220155346946",
       "quickJoin": "0xC17c7dF55C09a7b774777D4Ce42CA266272cfb11",
-      "paymentManager": "0xDB950c6fE5f9252189734A7693f0a447db95AC1f",
-      "txValue": "0x0",
-      "selector": "0x972034ae"
+      "paymentManager": "0xDB950c6fE5f9252189734A7693f0a447db95AC1f"
     },
     "fresh": {
       "subjectCount": "2",
@@ -66,10 +66,6 @@
         "0"
       ],
       "tmMask": "57896044618658097711785492504343953926634992332820282019728792003956564819975",
-      "classSubject": "0",
-      "hatIds": [
-        "7152103960123143941805562667128971723327903502847165312220155346946"
-      ],
       "extraPerms": [
         "0",
         "0",
@@ -92,12 +88,16 @@
         }
       ],
       "tokenLinks": {
+        "executor": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
         "taskManager": "0x292Bb0eA28c53aD830b114930C28b0EFA3B64737",
         "educationHub": "0x0000000000000000000000000000000000000000",
-        "executor": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
         "membershipAuthority": "0x43E9cD38A522633A4f87E5ED2F2985D0c79749fa",
         "requestCounter": "0"
-      }
+      },
+      "classSubject": "0",
+      "hatIds": [
+        "7152103960123143941805562667128971723327903502847165312220155346946"
+      ]
     },
     "modules": [
       {
@@ -106,7 +106,9 @@
         "beacon": "0x1fC10805355E1CE52a5FBF371a03AF14a62BbF03",
         "beaconCodeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68",
         "proxyCodeHash": "0x08f021c7882d6f75ba7dbf637ee898cb0f7ee74ef0905b901fb3c5e42a75337f",
+        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05",
         "owner": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
+        "pendingOwner": "0x0000000000000000000000000000000000000000",
         "registryRecordedOwner": "0x6E246Fb5393f066467db8095E9B7a3813d456246",
         "mode": 0,
         "sharedRoot": "0xaE42971167913f5b1a2cc58aFaF38ed312bad010",
@@ -114,9 +116,7 @@
         "currentHash": "0x16753e8ab9a19909fa3d330ee12f40490497b08575eff81f7ce058aa6578f394",
         "candidate": "0x33ec984e242da3327c2f066f459f332b3bb9aa59",
         "candidateHash": "0x16753e8ab9a19909fa3d330ee12f40490497b08575eff81f7ce058aa6578f394",
-        "version": "v7",
-        "pendingOwner": "0x0000000000000000000000000000000000000000",
-        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05"
+        "version": "v7"
       },
       {
         "type": "HybridVoting",
@@ -124,7 +124,9 @@
         "beacon": "0x594b6db9ad48291a72b52a94be8e438c5fDe92d0",
         "beaconCodeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68",
         "proxyCodeHash": "0x752bd83a42b62dc09cbc27162dc54c3dfb9cc858a48688c80781a8a543dc1546",
+        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05",
         "owner": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
+        "pendingOwner": "0x0000000000000000000000000000000000000000",
         "registryRecordedOwner": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
         "mode": 0,
         "sharedRoot": "0x4E78755C3478631488be4feF422F6663c6A7d793",
@@ -132,9 +134,7 @@
         "currentHash": "0x53c46115e66868280e67e2236b0ff579629f68c7c93738f4c0dceeddf8654e6d",
         "candidate": "0x0775a959ae12df7f3afce15eba7562165f13a695",
         "candidateHash": "0x53c46115e66868280e67e2236b0ff579629f68c7c93738f4c0dceeddf8654e6d",
-        "version": "v15",
-        "pendingOwner": "0x0000000000000000000000000000000000000000",
-        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05"
+        "version": "v15"
       },
       {
         "type": "DirectDemocracyVoting",
@@ -142,7 +142,9 @@
         "beacon": "0x307Cc3Ec53bdF749fD40adC1Eb50A79106FFE0D1",
         "beaconCodeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68",
         "proxyCodeHash": "0x30d99b922532117695c1e4f77d30515e5c9d94e3df19ab8a4a6c3a3d3eed00d9",
+        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05",
         "owner": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
+        "pendingOwner": "0x0000000000000000000000000000000000000000",
         "registryRecordedOwner": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
         "mode": 0,
         "sharedRoot": "0x283044D9da250a9A29DB49258212fBF604B0d6d8",
@@ -150,9 +152,7 @@
         "currentHash": "0xd6d3a69dbdd8052b88a990cabf28b64af4519e87b0a4b3865a86cc34e81bef56",
         "candidate": "0x16736305afdd5ba953d91e7ffc0327b9e301084d",
         "candidateHash": "0xd6d3a69dbdd8052b88a990cabf28b64af4519e87b0a4b3865a86cc34e81bef56",
-        "version": "v15",
-        "pendingOwner": "0x0000000000000000000000000000000000000000",
-        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05"
+        "version": "v15"
       },
       {
         "type": "MembershipAuthority",
@@ -160,7 +160,9 @@
         "beacon": "0xa16E3b1409a3a5e28F33Ef6DFf3a0D49c883C8AE",
         "beaconCodeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68",
         "proxyCodeHash": "0x164c98600c5800aa9e2aa1a7d630530c865060606ee0ef4e8b5bed336a9a8a96",
+        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05",
         "owner": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
+        "pendingOwner": "0x0000000000000000000000000000000000000000",
         "registryRecordedOwner": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
         "mode": 0,
         "sharedRoot": "0x8343D3200063fA8fF3d642c6B6d12DED37FcFD29",
@@ -168,9 +170,7 @@
         "currentHash": "0xf3193223f4af26f0d1fca593d63ef436c1ceacca872c1428dfbbc539139dd493",
         "candidate": "0xc6bf64c0261a114b7790d05dea7966ca7a229e30",
         "candidateHash": "0xf3193223f4af26f0d1fca593d63ef436c1ceacca872c1428dfbbc539139dd493",
-        "version": "v2",
-        "pendingOwner": "0x0000000000000000000000000000000000000000",
-        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05"
+        "version": "v2"
       },
       {
         "type": "ParticipationToken",
@@ -178,7 +178,9 @@
         "beacon": "0xfBCE0dcd6B254c0Dff3003A783a7e2A155044DD0",
         "beaconCodeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68",
         "proxyCodeHash": "0xc1b8ce9c1d3b3ab1e1fcfa84fe42df29ef578bededc32e4d1a16063bc8d59168",
+        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05",
         "owner": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
+        "pendingOwner": "0x0000000000000000000000000000000000000000",
         "registryRecordedOwner": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
         "mode": 0,
         "sharedRoot": "0x0440876846D301D8F3Fa369a181ca3218A334899",
@@ -186,9 +188,7 @@
         "currentHash": "0x2d5dfb1e0d0b85d6d83110cf1826fbdc2a70f84e8fb8537cfe760884dcce790d",
         "candidate": "0x2296b680a447fd84452199117d32cda09245ef6f",
         "candidateHash": "0x2b891d3ef163d0e2f74557bf5dc14ed4ef06b314d2ee78e7cafb638824466212",
-        "version": "v10",
-        "pendingOwner": "0x0000000000000000000000000000000000000000",
-        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05"
+        "version": "v10"
       },
       {
         "type": "TaskManager",
@@ -196,7 +196,9 @@
         "beacon": "0x25e5f8B036af0466f7676da95d39A5993C9c3f90",
         "beaconCodeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68",
         "proxyCodeHash": "0x53727d7e962aaf76844d847ac3d00a1c74532cdcccea3c4e50bf1e92e53a5bfe",
+        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05",
         "owner": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
+        "pendingOwner": "0x0000000000000000000000000000000000000000",
         "registryRecordedOwner": "0x301661A9AFFDB48eCb7B3B511bD168C425293f46",
         "mode": 0,
         "sharedRoot": "0x8428e302052340F7Dd58151B7Af5F3a64c3C3b5B",
@@ -204,9 +206,7 @@
         "currentHash": "0x0bc39817bbb5ee4f39f8060a6aa505b4695698b2e2bc2a4517db8ffc7b223901",
         "candidate": "0xe697abe5e25d576d9a325c82f5d68b0f0b6cd259",
         "candidateHash": "0xaf9400693c97a0945f3550221d9536d1d6238528e9b8b0a7d4c14fe1163f77c1",
-        "version": "v10",
-        "pendingOwner": "0x0000000000000000000000000000000000000000",
-        "normalProxyHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05"
+        "version": "v10"
       }
     ],
     "sharedFactories": [
@@ -225,7 +225,60 @@
         "address": "0x00D15641a66a1AE1adA3492F3C8a7b2367B83077",
         "runtimeHash": "0xbb1cb63d1cbd91b68fd0a220796ce9c33bfc818a0fd87ccec1d9338e4776be12"
       }
-    ]
+    ],
+    "paymaster": {
+      "hub": "0xdEf1038C297493c0b5f82F0CDB49e929B53B4108",
+      "genesisConfig": {
+        "operatorRoleIndex": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+        "autoWhitelistContracts": false,
+        "maxFeePerGas": "0",
+        "maxPriorityFeePerGas": "0",
+        "maxCallGas": 0,
+        "maxVerificationGas": 0,
+        "maxPreVerificationGas": 0,
+        "defaultBudgetCapPerEpoch": "0",
+        "defaultBudgetEpochLen": 0
+      },
+      "onchain": {
+        "adminHatId": "7152103960123143941805562667128971723327903502847165312220155346945",
+        "operatorHatId": "0",
+        "paused": false,
+        "registeredAt": 1798438824,
+        "bannedFromSolidarity": false
+      },
+      "financials": {
+        "deposited": "0",
+        "spent": "0",
+        "solidarityUsedThisPeriod": "0",
+        "periodStart": 0
+      },
+      "roleBudget": {
+        "capPerEpoch": "0",
+        "usedInEpoch": "0",
+        "epochLen": 0,
+        "epochStart": 0
+      },
+      "accountBudgets": [
+        {
+          "capPerEpoch": "0",
+          "usedInEpoch": "0",
+          "epochLen": 0,
+          "epochStart": 0
+        },
+        {
+          "capPerEpoch": "0",
+          "usedInEpoch": "0",
+          "epochLen": 0,
+          "epochStart": 0
+        },
+        {
+          "capPerEpoch": "0",
+          "usedInEpoch": "0",
+          "epochLen": 0,
+          "epochStart": 0
+        }
+      ]
+    }
   },
   "goldenCalls": [
     {

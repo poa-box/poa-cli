@@ -7,7 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const v = require('viem');
 const manifestBytes=fs.readFileSync(path.join(__dirname,'argus2-pin-release.json'));
-if(crypto.createHash('sha256').update(manifestBytes).digest('hex')!=='e9af8f490ac9a4db3b4e809e262f84333148fcc4b6fd4504bd4b2a4b71263031')throw new Error('Reviewed release manifest changed; re-review before generating');
+if(crypto.createHash('sha256').update(manifestBytes).digest('hex')!=='5266beb526a0fb11a43f4377e4f12785faf61ecf90e0ebe0e72725e287eb3111')throw new Error('Reviewed release manifest changed; re-review before generating');
 function deepFreeze(x){if(x&&typeof x==='object'&&!Object.isFrozen(x)){for(const value of Object.values(x))deepFreeze(value);Object.freeze(x);}return x;}
 const manifest = deepFreeze(JSON.parse(manifestBytes));
 const types = Object.freeze(['Executor','HybridVoting','DirectDemocracyVoting','MembershipAuthority','ParticipationToken','TaskManager']);
@@ -16,6 +16,8 @@ const forbidden=new Set(manifest.forbiddenSharedAddresses);
 const beaconSlot='0x'+(BigInt(v.keccak256(v.toHex('eip1967.proxy.beacon')))-1n).toString(16).padStart(64,'0');
 const countersSlot='0x'+(BigInt(v.keccak256(v.toHex('poa.taskmanager.storage')))+5n).toString(16).padStart(64,'0');
 const RPCS=['https://gnosis-rpc.publicnode.com','https://rpc.gnosischain.com'];
+const deployABI=require('../../src/abi/OrgDeployerNew.json');
+const paymasterABI=require('../../src/abi/PaymasterHub.json');
 const abi=v.parseAbi([
  'function orgOf(bytes32) view returns(address,uint32,bool,bool)',
  'function getRoleHat(bytes32,uint256) view returns(uint256)',
@@ -97,6 +99,12 @@ function makeRPC(url,fetchImpl=fetch){
   finally {const next=queue.shift();if(next)next();else active--;}
  };
 }
+function requireNoSponsor(pm,admin){
+ const cfg=pm?.genesisConfig,o=pm?.onchain,f=pm?.financials;
+ must(pm&&same(pm.hub,manifest.paymasterHub.proxy)&&cfg&&BigInt(cfg.operatorRoleIndex)>=1n&&cfg.autoWhitelistContracts===false&&['maxFeePerGas','maxPriorityFeePerGas','maxCallGas','maxVerificationGas','maxPreVerificationGas','defaultBudgetCapPerEpoch','defaultBudgetEpochLen'].every(k=>BigInt(cfg[k])===0n),'Unexpected genesis sponsor configuration');
+ must(o&&String(o.adminHatId)===String(admin)&&BigInt(o.operatorHatId)===0n&&Number(o.registeredAt)>0&&f&&BigInt(f.deposited)===0n&&BigInt(f.spent)===0n&&BigInt(f.solidarityUsedThisPeriod)===0n,'Unexpected paymaster operator/funds');
+ must(pm.accountBudgets?.length===3&&[pm.roleBudget,...pm.accountBudgets].every(x=>x&&BigInt(x.capPerEpoch)===0n&&BigInt(x.usedInEpoch)===0n&&Number(x.epochLen)===0),'Unexpected sponsored role/account budget');
+}
 // Collect reads at exactly one canonical block; only public chain data.
 async function collect(rpc,block,input){
  const at=block.number;const orgId=input.orgId;
@@ -120,6 +128,8 @@ async function collect(rpc,block,input){
 
  const receiptBlock=await rpc('eth_getBlockByNumber',[receipt.blockNumber,false]);
  must(same(receiptBlock.hash,receipt.blockHash),'Genesis receipt not canonical');
+ const genesisParams=v.decodeFunctionData({abi:deployABI,data:tx.input}).args[0];
+ must(same(genesisParams.orgId,orgId)&&same(genesisParams.registryAddr,manifest.accountRegistry)&&same(genesisParams.deployerAddress,input.founder)&&genesisParams.autoUpgrade===true&&genesisParams.roles.length===1&&genesisParams.groups.length===0&&!genesisParams.passkeyEnabled&&!genesisParams.educationHubConfig.enabled&&genesisParams.bootstrap.projects.length===0&&genesisParams.bootstrap.tasks.length===0,'Unexpected genesis deployment payload');
  const matches=[];
  for(const log of receipt.logs??[]){if(!same(log.address,manifest.deployer))continue;try{const e=v.decodeEventLog({abi,data:log.data,topics:log.topics});if(e.eventName==='OrgDeployed')matches.push(e.args);}catch{}}
  must(matches.length===1&&same(matches[0].orgId,orgId),'Expected exactly one matching canonical OrgDeployed');
@@ -188,7 +198,16 @@ async function collect(rpc,block,input){
  must(same(decodeLens('address',tmExecutor),E)&&same(decodeLens('address',tmAuthority),A),'Task manager links mismatch');
  must(supply===0n&&BigInt(executorBalance)===0n&&BigInt(tmBalance)===0n,'Nonempty PT supply or known native treasury balance');
  const [tokenExecutor,tokenTask,tokenEdu,tokenAuth,tokenRequests]=await Promise.all([call(P,'executor'),call(P,'taskManager'),call(P,'educationHub'),call(P,'membershipAuthority'),call(P,'requestCounter')]);must(same(tokenExecutor,E)&&same(tokenTask,T)&&same(tokenEdu,zero)&&same(tokenAuth,A)&&tokenRequests===0n,'Token module links/requests mismatch');
- const facts={block:{number:at,hash:block.hash,timestamp:block.timestamp},genesis:{hash:input.genesisTxHash,txValue:tx.value,selector:tx.input.slice(0,10),block:receipt.blockNumber,executor:E,orgId,admin,role,quickJoin:event.quickJoin,paymentManager:event.paymentManager},modules,sharedFactories,
+ const ph=manifest.paymasterHub;
+ const [phRoot,phSlot,phHash]=await Promise.all([call(manifest.manager,'getBeaconById',[v.keccak256(v.toHex('PaymasterHub'))]),rpc('eth_getStorageAt',[ph.proxy,beaconSlot,at]),codeHash(ph.implementation)]);
+ must(same(phRoot,ph.root)&&same('0x'+phSlot.slice(-40),phRoot)&&same(await call(phRoot,'implementation'),ph.implementation)&&same(phHash,ph.runtimeHash),'Shared paymaster dependency changed');
+ const pmRead=async(name,args)=>v.decodeFunctionResult({abi:paymasterABI,functionName:name,data:await rpc('eth_call',[{to:ph.proxy,data:v.encodeFunctionData({abi:paymasterABI,functionName:name,args})},at])});
+ const roleKey=v.keccak256(v.encodePacked(['uint8','bytes32'],[1,'0x'+role.toString(16).padStart(64,'0')]));
+ const accountKeys=input.agents.map(x=>v.keccak256(v.encodePacked(['uint8','bytes32'],[0,'0x'+x.slice(2).toLowerCase().padStart(64,'0')])));
+ const [pmOnchain,financials,roleBudget,...accountBudgets]=await Promise.all([pmRead('getOrgConfig',[orgId]),pmRead('getOrgFinancials',[orgId]),pmRead('getBudget',[orgId,roleKey]),...accountKeys.map(k=>pmRead('getBudget',[orgId,k]))]);
+ const paymaster={hub:ph.proxy,genesisConfig:genesisParams.paymasterConfig,onchain:pmOnchain,financials,roleBudget,accountBudgets};
+ requireNoSponsor(paymaster,admin);
+ const facts={block:{number:at,hash:block.hash,timestamp:block.timestamp},genesis:{hash:input.genesisTxHash,txValue:tx.value,selector:tx.input.slice(0,10),block:receipt.blockNumber,executor:E,orgId,admin,role,quickJoin:event.quickJoin,paymentManager:event.paymentManager},modules,sharedFactories,paymaster,
   fresh:{subjectCount:count,adminMemberCount:mcAdmin,roleMemberCount:mcRole,proposalCount:hc,ddProposalCount:dc,taskCounterSlot:countersSlot,packedCounters:packed,tokenSupply:supply,executorBalance,tmBalance,threshold:ht,quorum:hq,timing,roleName:rs.name,roleMaxMembers:rs.maxMembers,vouch:vc,tmMask:tmMask.toString(),extraPerms:[ptApprove,qj,payCreate,subjectRename,eduCreate,eduMember],adminDefault,managerConfigs:[adminManager,roleManager],tokenLinks:{executor:tokenExecutor,taskManager:tokenTask,educationHub:tokenEdu,membershipAuthority:tokenAuth,requestCounter:tokenRequests},classSubject:subject,hatIds:classes[0].hatIds}};
  return facts;
 }
@@ -196,6 +215,7 @@ function makePlan(input,facts){
  must(facts&&facts.genesis&&facts.modules?.length===6,'Verified six-module facts required');
  must(same(facts.genesis.orgId,input.orgId)&&same(facts.genesis.hash,input.genesisTxHash)&&BigInt(facts.genesis.txValue)===0n&&facts.genesis.selector==='0x972034ae'&&types.every((type,i)=>facts.modules[i].type===type),'Module order/org mismatch');
  const executor=address(facts.genesis.executor),f=facts.fresh;
+ requireNoSponsor(facts.paymaster,facts.genesis.admin);
  must(facts.sharedFactories?.length===3&&manifest.factoryPointers.every((x,i)=>facts.sharedFactories[i].name===x.name&&same(facts.sharedFactories[i].address,x.address)&&same(facts.sharedFactories[i].runtimeHash,x.runtimeHash)),'Unsigned plan refused: shared factory changed');
  must(f&&BigInt(f.subjectCount)===2n&&BigInt(f.adminMemberCount)===1n&&BigInt(f.roleMemberCount)===3n&&BigInt(f.proposalCount)===0n&&BigInt(f.ddProposalCount)===0n&&BigInt(f.tokenSupply)===0n&&BigInt(f.executorBalance)===0n&&BigInt(f.tmBalance)===0n&&BigInt(f.packedCounters)===(BigInt(executor)<<96n)&&Number(f.threshold)===input.threshold&&Number(f.quorum)===2&&f.roleName===input.roleName&&Number(f.roleMaxMembers)===input.maxMembers&&f.timing?.length===3&&f.timing.every(x=>Number(x)===0)&&Number(f.vouch?.[0])===2&&String(f.vouch?.[1])===String(facts.genesis.role)&&BigInt(f.vouch?.[2])===0n&&((String(f.classSubject)===String(facts.genesis.role)&&f.hatIds?.length<=1&&(f.hatIds.length===0||String(f.hatIds[0])===String(facts.genesis.role)))||(BigInt(f.classSubject)===0n&&f.hatIds?.length===1&&String(f.hatIds[0])===String(facts.genesis.role)))&&BigInt(f.tmMask)===maskWord&&f.extraPerms?.length===6&&f.extraPerms.every(x=>BigInt(x)===0n)&&f.adminDefault===false&&f.managerConfigs?.length===2&&f.managerConfigs.every(m=>BigInt(m.managerSubject)===0n&&Number(m.caps)===0&&Number(m.delaySecs)===0),'Unsigned plan refused: incomplete or nonfresh facts');
  must(same(facts.modules[0].proxy,executor)&&new Set(facts.modules.flatMap(m=>[address(m.proxy).toLowerCase(),address(m.beacon).toLowerCase()])).size===12&&facts.modules.every(m=>!forbidden.has(m.proxy.toLowerCase())&&!forbidden.has(m.beacon.toLowerCase())),'Unsigned plan refused: duplicate or foreign/shared module identities');
@@ -209,7 +229,7 @@ function makePlan(input,facts){
  if(input.timing)checked(by.HybridVoting,'setBindingTiming',input.timing,'Binding minimum vote, review delay, finite execution window; future ballots only');
  const title='Pin Argus II reviewed local modules',description='Reviewed fresh-org hardening: six own beacons only, bounded participation issuance, zero-state task accounting'+(input.timing?', finite binding timing':'')+'. No shared roots, no treasury grants, no funds, no compute charges. Reject is an empty batch.';
  const args=['vote','create','--chain','100','--org',input.orgId,'--type','hybrid','--name',title,'--description',description,'--duration',String(input.bootstrapVoteMinutes),'--options','Approve,Reject','--calls',stringify(calls)];
- return {status:'UNSIGNED_REVIEW_ONLY',chainId:100,releaseSource:manifest.sourceCommit,anchor:facts.block,genesis:facts.genesis,fresh:facts.fresh,modules:facts.modules,sharedFactories:facts.sharedFactories,actions,calls,batches:[calls,[]],bindingTiming:input.timing,liveTransportTimingReadyAfterVerifiedExecution:input.timing!==null,
+ return {status:'UNSIGNED_REVIEW_ONLY',chainId:100,releaseSource:manifest.sourceCommit,anchor:facts.block,genesis:facts.genesis,fresh:facts.fresh,modules:facts.modules,sharedFactories:facts.sharedFactories,paymaster:facts.paymaster,actions,calls,batches:[calls,[]],bindingTiming:input.timing,liveTransportTimingReadyAfterVerifiedExecution:input.timing!==null,
   cliArgs:args,warning:'DO NOT submit automatically. Refresh this plan against both finalized RPCs immediately before an approved submission. The CLI invocation signs a real transaction and may pin metadata; independent member votes and explicit owner launch authorization required.'};
 }
 async function prepare(raw){

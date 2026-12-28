@@ -163,5 +163,12 @@
     "0xf281151f969265a01754f136813160856408037d",
     "0xf8444000df1d7f2d22a17ca6b569449067689cc1"
   ],
-  "normalizedLocalProxyRuntimeHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05"
+  "normalizedLocalProxyRuntimeHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05",
+  "paymasterHub": {
+    "proxy": "0xdEf1038C297493c0b5f82F0CDB49e929B53B4108",
+    "root": "0xC5dD8e7aA3BC7A9c7e259b70FD4936dBE65209c9",
+    "implementation": "0xC0137F27de9E16875dc309f512D61169E46BDE6f",
+    "runtimeHash": "0x6ece274d00065a764a9881444491858e0b1613c22fd185310f55822494b5eaaf"
+  },
+  "accountRegistry": "0x55F72CEB09cBC1fAAED734b6505b99b0a1DFA1cA"
 }

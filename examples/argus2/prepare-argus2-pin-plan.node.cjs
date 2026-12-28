@@ -72,3 +72,14 @@ test('prepare constructs both reviewed RPC readers and fails closed on wrong cha
  assert.deepEqual(new Set(calls.map(c=>c.url)),new Set(['https://rpc.gnosischain.com','https://gnosis-rpc.publicnode.com']));assert.equal(calls.length,4);
  }finally{global.fetch=saved;}
 });
+
+for(const [label,change] of [
+ ['paymaster operator granted',x=>{x.paymaster.onchain.operatorHatId='7';}],
+ ['sponsor config operator index',x=>{x.paymaster.genesisConfig.operatorRoleIndex='0';}],
+ ['sponsor auto-whitelist',x=>{x.paymaster.genesisConfig.autoWhitelistContracts=true;}],
+ ['sponsor default budget',x=>{x.paymaster.genesisConfig.defaultBudgetCapPerEpoch='1';}],
+ ['paymaster deposited funds',x=>{x.paymaster.financials.deposited='1';}],
+ ['solidarity use',x=>{x.paymaster.financials.solidarityUsedThisPeriod='1';}],
+ ['sponsored actor',x=>{x.paymaster.accountBudgets[1].capPerEpoch='1';}],
+ ['sponsored role',x=>{x.paymaster.roleBudget.usedInEpoch='1';}]
+])test('reject '+label,()=>{const f=makeFacts();change(f);assert.throws(()=>makePlan(validateInput(raw),f));});
