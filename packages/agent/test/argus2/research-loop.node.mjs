@@ -16,7 +16,7 @@ const fixture=new FixtureProvider(), LOOP={version:1}, BRAIN_LOOP={version:1,bra
 const cli=fileURLToPath(new URL('../../scripts/argus2/cli.mjs',import.meta.url));
 const corpusFile=fileURLToPath(new URL('../../../../examples/argus2/public-research/manifest.json',import.meta.url));
 function setup(t,options={}){
-  const base=fs.mkdtempSync(path.join(os.tmpdir(),'argus-loop-test-'));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+  const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'argus-loop-test-')));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
   const dir=path.join(base,'state');createState(dir,newConfig({researchLoop:LOOP,...options}));return{base,dir};
 }
 function override(fn){return {label:'scripted-graph-test-not-model',async generate(request){

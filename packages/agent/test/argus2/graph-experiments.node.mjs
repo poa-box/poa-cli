@@ -26,7 +26,7 @@ const syntheticCost={mode:'synthetic',input:{version:1,kind:'inference-cost-comp
   batches:[{id:'one',requests:10,inputTokensPerRequest:1000,outputTokensPerRequest:100}],
   quotes:[{id:'assumed-a',inputMicrosPerMillionTokens:'1000000',outputMicrosPerMillionTokens:'2000000',perRequestMicros:'0',fixedWorkloadMicros:'0',maxInputTokensPerRequest:2000,maxOutputTokensPerRequest:500},
     {id:'assumed-b',inputMicrosPerMillionTokens:'1500000',outputMicrosPerMillionTokens:'1000000',perRequestMicros:'20',fixedWorkloadMicros:'0',maxInputTokensPerRequest:2000,maxOutputTokensPerRequest:500}],ceilingMicros:'20000'}};
-function setup(t,options={}){const base=fs.mkdtempSync(path.join(os.tmpdir(),'argus-exp-test-'));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));const dir=path.join(base,'state');createState(dir,newConfig({researchLoop:TOOLS,...options}));return {base,dir};}
+function setup(t,options={}){const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'argus-exp-test-')));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));const dir=path.join(base,'state');createState(dir,newConfig({researchLoop:TOOLS,...options}));return {base,dir};}
 function override(fn){return {label:'synthetic-experiment-scripted-not-model',async generate(q){const r=await fixture.generate(q);return fn(q,r)??r;}};}
 function call(...args){const r=spawnSync(process.execPath,[cli,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);}
 function rehash(cp){let prev=cp.configHash;for(const e of cp.events){e.prevHash=prev;e.hash=digest({seq:e.seq,prevHash:e.prevHash,type:e.type,data:e.data});prev=e.hash;}return cp;}
