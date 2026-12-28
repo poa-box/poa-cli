@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { join } from 'path';
 const mocks = vi.hoisted(() => ({ observe: vi.fn(), identity: vi.fn(), json: vi.fn(), error: vi.fn(), writeState: vi.fn(), audit: vi.fn() }));
 vi.mock('../../src/lib/protocol-observation', () => ({ observeAgentProtocol: mocks.observe }));
 vi.mock('../../src/lib/audit-opportunities', () => ({ findAuditOpportunities: mocks.audit }));
@@ -28,6 +29,7 @@ function observation() {
     sources: {}, memberTotal: '1', hasReleaseData: true };
 }
 describe('agent read-only observations', () => {
+  afterEach(() => vi.unstubAllEnvs());
   beforeEach(() => { vi.clearAllMocks(); mocks.identity.mockReturnValue(address); mocks.observe.mockResolvedValue(observation()); mocks.audit.mockResolvedValue([]); });
 
   it('uses address identity and does not fabricate historical counters for authority-only members', async () => {
@@ -86,6 +88,17 @@ describe('agent read-only observations', () => {
       data: { distributionIds: ['5'], entitlementVerified: false },
     });
   });
+  it('writes triage state only under the selected agent brain home', async () => {
+    vi.stubEnv('POP_AGENT_HOME', '/tmp/profile-a');
+    vi.stubEnv('POP_BRAIN_HOME', '');
+    await triageHandler.handler({ address } as any);
+    expect(mocks.writeState).toHaveBeenLastCalledWith(join('/tmp/profile-a', 'brain', 'Memory', 'org-state.md'), expect.any(String));
+    vi.stubEnv('POP_AGENT_HOME', '/tmp/profile-b');
+    vi.stubEnv('POP_BRAIN_HOME', '/tmp/brain-b');
+    await triageHandler.handler({ address } as any);
+    expect(mocks.writeState).toHaveBeenLastCalledWith(join('/tmp/brain-b', 'Memory', 'org-state.md'), expect.any(String));
+  });
+
   it('attaches current authority and complete lane evidence to an empty-history audit suggestion', async () => {
     const evidence = { orgId: 'org-candidate', orgName: 'Active DAO', chainId: 100, chainName: 'Gnosis', currentMembers: '4',
       proposals: { hybrid: '0', dd: '0' }, coverage: { members: coverage, hybrid: coverage, dd: coverage },

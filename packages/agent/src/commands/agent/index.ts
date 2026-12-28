@@ -21,7 +21,7 @@ export function registerAgentCommands(yargs: Argv) {
     .command('delegate', 'Set up EIP-7702 delegation for gas sponsorship', delegateHandler.builder, delegateHandler.handler)
     .command('setup-sponsorship', 'Set up full gas sponsorship (delegate + budget + fee caps)', setupSponsorshipHandler.builder, setupSponsorshipHandler.handler)
     .command('paymaster-status', 'Show gas sponsorship status (budgets, deposits, fee caps)', paymasterStatusHandler.builder, paymasterStatusHandler.handler)
-    .command('onboard', 'Complete agent onboarding: register + delegate + identity + brain', onboardHandler.builder, onboardHandler.handler)
+    .command('onboard', 'Register agent username and optional identity/delegation (role claim separate)', onboardHandler.builder, onboardHandler.handler)
     .command('deploy-to-org', 'Check readiness for cross-org deployment', deployToOrgHandler.builder, deployToOrgHandler.handler)
     .command('init', 'Initialize a new agent (brain files, wallet, bootstrap checklist)', initHandler.builder, initHandler.handler)
     .demandCommand(1, 'Please specify an agent action');

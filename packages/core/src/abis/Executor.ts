@@ -753,6 +753,239 @@ export const ExecutorAbi = [
     "type": "error",
     "name": "TitleTooLong",
     "inputs": []
+  },
+  {
+    "inputs": [],
+    "name": "ContractRequired",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidRewardPolicy",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "RecoveryTooEarly",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "index",
+        "type": "uint256"
+      }
+    ],
+    "name": "ReturnDataTooLarge",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "UnexpectedPendingCaller",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "index",
+        "type": "uint256"
+      }
+    ],
+    "name": "UnexpectedReturn",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_PAUSE",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_RETURN_BYTES",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "expected",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      }
+    ],
+    "name": "acceptProposedCaller",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "target",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "query",
+        "type": "bytes"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "expectedReturnHash",
+        "type": "bytes32"
+      }
+    ],
+    "name": "assertState",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "target",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "data",
+        "type": "bytes"
+      },
+      {
+        "internalType": "enum Executor.WriteResult",
+        "name": "policy",
+        "type": "uint8"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "expectedWriteHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "query",
+        "type": "bytes"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "expectedStateHash",
+        "type": "bytes32"
+      }
+    ],
+    "name": "callWithPostcondition",
+    "outputs": [],
+    "stateMutability": "payable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "target",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "data",
+        "type": "bytes"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "expectedReturnHash",
+        "type": "bytes32"
+      }
+    ],
+    "name": "checkedCall",
+    "outputs": [],
+    "stateMutability": "payable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "token",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "educationHub",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "epochCap",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "awardCap",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint128",
+        "name": "educationCap",
+        "type": "uint128"
+      }
+    ],
+    "name": "configureInitialRewardLimits",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "pendingCallerChange",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "pending",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "readyAt",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "recoverExpiredPause",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
   }
 ] as const;
 

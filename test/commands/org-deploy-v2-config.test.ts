@@ -23,6 +23,7 @@ it('encodes current 27-field deployment with role subjects, groups, token metada
   const iface = new ethers.utils.Interface(getAbi('OrgDeployerNew'));
   const [decoded] = iface.decodeFunctionData('deployFullOrg', iface.encodeFunctionData('deployFullOrg', [params]));
   expect(decoded).toHaveLength(27);
+  expect(decoded.passkeyEnabled).toBe(true);
   expect(decoded.roles[0].open).toBe(true);
   expect(decoded.roles[0].maxMembers).toBe(20);
   expect(decoded.roles[0].vouching).toHaveLength(3);
@@ -83,4 +84,15 @@ it('seeds native task CREATE for configured task creators and preserves other ma
   expect(buildDeploymentParams(c, resolved)[22]).toEqual([[0], [3]]);
   c.taskManagerPerms = { roleIndices: [0, 0], masks: [255, 0] };
   expect(buildDeploymentParams(c, resolved)[22]).toEqual([[0], [1]]);
+});
+
+it('preserves default passkey support but allows explicitly EOA-only genesis', () => {
+  const c = config(), resolved = {orgId: ethers.constants.HashZero, metadataHash: ethers.constants.HashZero, registryAddr: ethers.constants.AddressZero,
+    deployerAddress: '0x1111111111111111111111111111111111111111', deployerUsername: '', regDeadline: 0, regNonce: 0, regSignature: '0x'};
+  const iface = new ethers.utils.Interface(getAbi('OrgDeployerNew'));
+  for(const enabled of [true,false]){
+    const [decoded] = iface.decodeFunctionData('deployFullOrg', iface.encodeFunctionData('deployFullOrg',[buildDeploymentParams({...c,passkeyEnabled:enabled},resolved)]));
+    expect(decoded.passkeyEnabled).toBe(enabled);
+  }
+  expect(()=>buildDeploymentParams({...c,passkeyEnabled:'false' as any},resolved)).toThrow('passkeyEnabled must be a boolean');
 });

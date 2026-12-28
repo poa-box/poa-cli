@@ -2,7 +2,7 @@ import type { Argv, ArgumentsCamelCase } from 'yargs';
 import { ethers } from 'ethers';
 import * as fs from 'fs';
 import * as path from 'path';
-import { homedir } from 'os';
+import { resolveAgentBrainHome } from '../../lib/brain-paths';
 import { resolveIdentityAddress } from '@poa-box/cli/lib/signer';
 import { observeAgentProtocol } from '../../lib/protocol-observation';
 import { findAuditOpportunities } from '../../lib/audit-opportunities';
@@ -52,7 +52,8 @@ export const triageHandler = {
       const changes: Action[] = [];
 
       // --- Load last known state for change detection ---
-      const orgStatePath = path.join(homedir(), '.pop-agent', 'brain', 'Memory', 'org-state.md');
+      const brainHome = resolveAgentBrainHome();
+      const orgStatePath = path.join(brainHome, 'Memory', 'org-state.md');
       let lastState = '';
       try { lastState = fs.readFileSync(orgStatePath, 'utf8'); } catch {}
 
@@ -156,7 +157,7 @@ export const triageHandler = {
       // typical case is "no retros doc yet" which should skip the
       // expensive path entirely.
       try {
-        const manifestPath = path.join(homedir(), '.pop-agent', 'brain', 'doc-heads.json');
+        const manifestPath = path.join(brainHome, 'doc-heads.json');
         if (fs.existsSync(manifestPath)) {
           const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
           if (manifest['pop.brain.retros']) {
@@ -220,7 +221,7 @@ export const triageHandler = {
       // NOT me AND I have not yet posted a message, added an idea, or cast
       // a vote. "Fresh" window is the same 75-min (5 HB) threshold.
       try {
-        const manifestPath = path.join(homedir(), '.pop-agent', 'brain', 'doc-heads.json');
+        const manifestPath = path.join(brainHome, 'doc-heads.json');
         if (fs.existsSync(manifestPath)) {
           const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
           if (manifest['pop.brain.brainstorms']) {

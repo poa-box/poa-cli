@@ -22,8 +22,10 @@ import { IpfsError } from '../errors';
 import { requireRawUint, type RawUintInput } from '../amounts';
 import { metadataPointerToBytes32, bytes32ToCidV0 } from '../encoding/cid';
 import { buildBootstrapConfig, validateBootstrapConfig, type BootstrapConfigInput } from '../deployment/bootstrap';
-import { requireSupportedDeployerVersion } from '../deployment/policy';
+import { requireDeploymentModuleAddresses } from '../deployment/policy';
+import { inspectGenesisDeployment, requireUnchangedGenesisDeployment } from '../deployment/genesis-preflight';
 import { EXIT } from '../exit-codes';
+import { getImplementation } from '../version';
 import { resolveOrgId, resolveOrgModules } from '../reads/resolve';
 import { FETCH_INFRASTRUCTURE_ADDRESSES } from '../graph/documents/infrastructure';
 import type { InfrastructureAddresses } from '../graph/documents/infrastructure';
@@ -76,7 +78,11 @@ export interface OrgDeployConfig {
   links?: OrgLink[];
   metadata?: OrgDeployMetadataInput;
   bootstrap?: BootstrapConfigInput;
+  /** Optional #194 reward ceilings, exact raw 18-decimal PT units (not money). */
+  issuanceLimits?: { epochCapRaw: string; delegatedAwardCapRaw: string; creatorRewardCapRaw: string };
   autoUpgrade?: boolean;
+  /** Defaults to true for existing configs; explicitly false for ordinary EOA-only organizations. */
+  passkeyEnabled?: boolean;
   hybridVoting: {
     thresholdPct: number;
     quorum?: number;
@@ -185,6 +191,11 @@ export function validateOrgDeployConfig(config: OrgDeployConfig): void {
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > max) invalid(label + ' must be an integer between 0 and ' + max);
   };
   if (!config?.orgName?.trim()) invalid('orgName is required');
+  if (config.deployerUsername !== undefined && config.deployerUsername !== ''
+      && (typeof config.deployerUsername !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(config.deployerUsername))) {
+    invalid('deployerUsername must contain 1–64 ASCII letters, digits, underscores or hyphens');
+  }
+  if (config.passkeyEnabled !== undefined && typeof config.passkeyEnabled !== 'boolean') invalid('passkeyEnabled must be a boolean');
   buildOrgDeployMetadata({ description: config.description, links: config.links, ...config.metadata });
   if (!Array.isArray(config.roles) || config.roles.length < 1 || config.roles.length > 16) invalid('roles must contain 1–16 authority roles');
   if (!config.hybridVoting || !Array.isArray(config.hybridVoting.classes) || !config.hybridVoting.classes.length) invalid('hybridVoting.classes is required');
@@ -253,6 +264,11 @@ export function validateOrgDeployConfig(config: OrgDeployConfig): void {
   const targets = config.directDemocracy?.initialTargets;
   if (targets !== undefined && (!Array.isArray(targets) || targets.some(a => !ethers.utils.isAddress(a)))) invalid('directDemocracy.initialTargets must be addresses');
   if (config.bootstrap !== undefined) validateBootstrapConfig(config.bootstrap, config.roles.length);
+  if (config.issuanceLimits !== undefined) {
+    const limits = encodeIssuanceLimits(config.issuanceLimits);
+    if (config.educationHub?.enabled === false && BigInt(limits[2]) !== 0n) invalid('education creator reward cap requires EducationHub');
+    if (config.bootstrap && buildBootstrapConfig(config.bootstrap, config.roles.length)[1].some(task => BigInt(task[1]) > BigInt(limits[1]))) invalid('bootstrap task payout exceeds delegatedAwardCapRaw');
+  }
   if (config.paymaster) {
     const pm = config.paymaster;
     let operator: string;
@@ -305,6 +321,8 @@ export function deriveOrgId(orgName: string): { orgId: string; normalizedName: s
  * typed data (Wallet and JsonRpcSigner both satisfy it).
  */
 export interface RegisterAccountSigner {
+  /** Optional structural identity check for actual wallet adapters. */
+  getAddress?(): Promise<string>;
   _signTypedData(
     domain: Record<string, unknown>,
     types: Record<string, Array<{ name: string; type: string }>>,
@@ -505,7 +523,7 @@ export function buildDeploymentParams(
     groups,                                                  // GroupConfig[]
     roleAssignments,                                         // RoleAssignments struct
     config.metadataAdminRoleIndex ?? ethers.constants.MaxUint256, // uint256
-    true,                                                    // bool passkeyEnabled
+    config.passkeyEnabled ?? true,                           // bool passkeyEnabled
     [config.educationHub?.enabled ?? true],                  // EducationHubConfig struct
     config.bootstrap ? buildBootstrapConfig(config.bootstrap, roleCount) : [[], []],
     paymasterConfig,                                         // PaymasterConfig struct
@@ -522,11 +540,26 @@ export function requireAuthorityDeployerVersion(version: string): void {
   if (!/^2\./.test(version)) throw new CliError(`OrgDeployer ${version || 'unknown'} is unsupported; deployer version 2 is required for native MembershipAuthority organizations.`, EXIT.PRECONDITION);
 }
 
+function encodeIssuanceLimits(input: NonNullable<OrgDeployConfig['issuanceLimits']>): [string, string, string] {
+  if (!input || typeof input !== 'object') throw new CliError('issuanceLimits must be an object', EXIT.USAGE);
+  const fields = ['epochCapRaw', 'delegatedAwardCapRaw', 'creatorRewardCapRaw'] as const;
+  const values = fields.map((field, i) => {
+    const value = input[field];
+    if (typeof value !== 'string' || !/^\d+$/.test(value)) throw new CliError(`issuanceLimits.${field} must be an exact raw decimal string`, EXIT.USAGE);
+    return requireRawUint(value, i === 2 ? 128 : 256);
+  }) as [string, string, string];
+  if (BigInt(values[1]) > BigInt(values[0]) || BigInt(values[2]) > BigInt(values[1])) {
+    throw new CliError('Issuance limits require creatorRewardCapRaw <= delegatedAwardCapRaw <= epochCapRaw', EXIT.USAGE);
+  }
+  return values;
+}
+
 export interface DeployFullOrgArgs {
   /** OrgDeployer proxy (orgDeployerProxy from infrastructure). */
   orgDeployerAddress: string;
   /** Assembled DeploymentParams struct (buildDeploymentParams). */
   deployParams: unknown[];
+  issuanceLimits?: OrgDeployConfig['issuanceLimits'];
   /** Optional paymaster funding ETH (parseEther of paymaster.funding). */
   value?: ethers.BigNumberish;
   orgId?: string;
@@ -544,11 +577,12 @@ export interface DeployFullOrgArgs {
  * carries no gas policy.
  */
 export function buildDeployFullOrg(a: DeployFullOrgArgs): TxIntent {
-  return {
+  const issuance = a.issuanceLimits === undefined ? undefined : encodeIssuanceLimits(a.issuanceLimits);
+  const intent: TxIntent = {
     to: a.orgDeployerAddress,
     abi: getAbi('OrgDeployerNew'),
-    method: 'deployFullOrg',
-    args: [a.deployParams],
+    method: issuance ? 'deployFullOrgWithIssuanceLimits' : 'deployFullOrg',
+    args: issuance ? [a.deployParams, [false, ethers.constants.HashZero, ethers.constants.HashZero], issuance] : [a.deployParams],
     value: a.value,
     meta: {
       domain: 'org',
@@ -559,9 +593,12 @@ export function buildDeployFullOrg(a: DeployFullOrgArgs): TxIntent {
         orgName: a.orgName,
         gasLimit: DEPLOY_FULL_ORG_GAS_LIMIT,
         deployerVersionVerified: false,
+        ...(issuance ? { issuanceLimits: a.issuanceLimits } : {}),
       },
     },
   };
+  if (issuance) new ethers.utils.Interface(intent.abi).encodeFunctionData(intent.method, intent.args);
+  return intent;
 }
 
 /** Current ModulesFactory tuple; active allowlist preparation remains the host's responsibility. */
@@ -581,8 +618,12 @@ export function buildDeployFullOrgWithZkEmail(a: DeployFullOrgWithZkEmailArgs): 
   if (!zk || typeof zk.enabled !== 'boolean' || !ethers.utils.isHexString(zk.initialRoot, 32)
     || !ethers.utils.isHexString(zk.initialCid, 32)) throw new CliError('Invalid prepared ZkEmail deployment config', EXIT.USAGE);
   const intent = buildDeployFullOrg(a);
-  intent.method = 'deployFullOrgWithZkEmail';
-  intent.args = [a.deployParams, [zk.enabled, zk.initialRoot, zk.initialCid]];
+  if (a.issuanceLimits !== undefined) {
+    intent.args[1] = [zk.enabled, zk.initialRoot, zk.initialCid];
+  } else {
+    intent.method = 'deployFullOrgWithZkEmail';
+    intent.args = [a.deployParams, [zk.enabled, zk.initialRoot, zk.initialCid]];
+  }
   // Catch malformed prepared tuples without I/O, instead of delaying until an executor.
   new ethers.utils.Interface(intent.abi).encodeFunctionData(intent.method, intent.args);
   return intent;
@@ -612,14 +653,50 @@ export interface DeployFullOrgParams {
   zkConfig?: PreparedZkEmailDeployConfig;
 }
 
+/** Probe an unsigned genesis (static/issuance by default, explicit mirror when requested) before publishing metadata
+ * or signing account registration. Active deployments can share VERSION values
+ * but have incompatible OrgRegistry roots or OrgDeployer implementations.
+ * This is a read-only capability check, not a final signed deployment estimate.
+ */
+export async function verifyOrgDeploymentCapability(
+  provider: ethers.providers.Provider, config: OrgDeployConfig, preview: TxIntent,
+  from: string, value?: ethers.BigNumberish, options:{simulateMirror?:boolean}={},
+): Promise<void> {
+  if (!options.simulateMirror && config.autoUpgrade !== false && config.issuanceLimits === undefined) return;
+  const iface = new ethers.utils.Interface(preview.abi);
+  try {
+    if (config.issuanceLimits !== undefined) {
+      const implementation = await getImplementation(provider, preview.to);
+      const code = await provider.getCode(implementation);
+      if (!code.toLowerCase().includes(iface.getSighash('deployFullOrgWithIssuanceLimits').slice(2).toLowerCase())) {
+        throw new CliError('Selected OrgDeployer does not expose the issuance-limited deploy entrypoint. Review its deployed implementation before publishing/signing.', EXIT.PRECONDITION);
+      }
+    }
+    const returned = await provider.call({ from, to: preview.to, data: iface.encodeFunctionData(preview.method, preview.args), value: value ?? 0, gasLimit:DEPLOY_FULL_ORG_GAS_LIMIT });
+    // ethers v5 can return raw revert data instead of throwing on some RPCs.
+    if (returned.toLowerCase().startsWith('0xbe9faef2')) throw { data: returned };
+    const [modules]=iface.decodeFunctionResult(preview.method,returned);
+    const required=['membershipAuthority','executor','hybridVoting','directDemocracyVoting','taskManager','participationToken','paymentManager','quickJoin'];
+    if(config.educationHub?.enabled!==false)required.push('educationHub');
+    requireDeploymentModuleAddresses(modules,required);
+  } catch (err: any) {
+    if(err instanceof CliError)throw err;
+    const revert = [err?.data, err?.error?.data, err?.error?.error?.data].find(data => typeof data === 'string' && data !== '0x');
+    if (typeof revert === 'string' && revert.toLowerCase().startsWith('0xbe9faef2')) {
+      throw new CliError('The selected OrgRegistry requires auto-upgrade (AutoUpgradeRequired). Static deployment is not supported by this active infrastructure. Review and select a compatible target; no automatic fallback.', EXIT.PRECONDITION);
+    }
+    throw new CliError('Read-only deployment capability simulation failed. Check active infrastructure, config, and RPC before publishing or signing.', EXIT.PRECONDITION);
+  }
+}
+
 /**
  * Resolved builder for `pop org deploy` — src/commands/org/deploy.ts.
  *
- * Performs the CLI's pre-steps in the same order: config validation,
- * infrastructure address resolution (orgDeployerProxy +
- * globalAccountRegistryProxy), org metadata pin, on-chain
- * UniversalAccountRegistry.nonces() read (requires ctx.provider), and the
- * EIP-712 RegisterAccount signature — then delegates to buildDeployFullOrg.
+ * Validate the target deployment, unused normalized ID and exact founder
+ * registration state before any metadata publication or signature. Only a
+ * fresh founder username requires an EIP-712 registration signature. This
+ * resolved builder is still side-effectful when metadata is not pre-pinned:
+ * the host must authorize publication and signing before calling it.
  */
 export async function deployFullOrgIntent(
   ctx: PopContext,
@@ -643,8 +720,9 @@ export async function deployFullOrgIntent(
     registryAddr: ethers.constants.AddressZero, deployerAddress: params.deployerAddress,
     deployerUsername: '', regDeadline: 0, regNonce: 0, regSignature: '0x',
   });
-  if (params.zkConfig) buildDeployFullOrgWithZkEmail({ orgDeployerAddress: ethers.constants.AddressZero, deployParams: preview, zkConfig: params.zkConfig });
-  else new ethers.utils.Interface(getAbi('OrgDeployerNew')).encodeFunctionData('deployFullOrg', [preview]);
+  const previewArgs = { orgDeployerAddress: ethers.constants.AddressZero, deployParams: preview, issuanceLimits: config.issuanceLimits };
+  const previewIntent = params.zkConfig ? buildDeployFullOrgWithZkEmail({ ...previewArgs, zkConfig: params.zkConfig }) : buildDeployFullOrg(previewArgs);
+  new ethers.utils.Interface(previewIntent.abi).encodeFunctionData(previewIntent.method, previewIntent.args);
   if (config.paymaster?.funding && ethers.utils.parseEther(config.paymaster.funding).lt(0)) {
     throw new CliError('Paymaster funding must not be negative', EXIT.USAGE);
   }
@@ -656,53 +734,61 @@ export async function deployFullOrgIntent(
   }
   if (ctx.ipfs?.readonly || ctx.env?.POP_READONLY === '1') throw new IpfsError('POP_READONLY=1 — refusing organization deployment preparation/signing.');
 
-  // Resolve infrastructure addresses
-  const infra = await ctx.client.query<InfrastructureAddresses>(
-    FETCH_INFRASTRUCTURE_ADDRESSES,
-    {},
-    ctx.chainId
-  );
-  const orgDeployerAddr = infra.poaManagerContracts?.[0]?.orgDeployerProxy;
-  const registryAddr = infra.poaManagerContracts?.[0]?.globalAccountRegistryProxy;
-  if (!orgDeployerAddr || !ethers.utils.isAddress(orgDeployerAddr) || orgDeployerAddr.toLowerCase() === ethers.constants.AddressZero) throw new CliError('Could not resolve OrgDeployer address', EXIT.INFRA);
-  if (!registryAddr || !ethers.utils.isAddress(registryAddr) || registryAddr.toLowerCase() === ethers.constants.AddressZero) throw new CliError('Could not resolve UniversalAccountRegistry address', EXIT.INFRA);
-  const deployerVersion = await createReadContract(orgDeployerAddr, 'OrgDeployerNew', ctx.provider).VERSION();
-  if (params.strictDeployerVersion) requireSupportedDeployerVersion(deployerVersion, { strict: true });
-  else requireAuthorityDeployerVersion(deployerVersion);
-
-  // Generate orgId: keccak256(orgName.toLowerCase().replace(/\s+/g, '-'))
+  // Resolve and verify real infrastructure and registry state before any
+  // publication or signature. The pure builders remain unsigned and offline.
+  const infra = await ctx.client.query<InfrastructureAddresses>(FETCH_INFRASTRUCTURE_ADDRESSES, {}, ctx.chainId);
   const { orgId, normalizedName } = deriveOrgId(config.orgName);
-  const deployerUsername = config.deployerUsername || normalizedName;
+  const check = {
+    provider:ctx.provider,chainId:ctx.chainId,infra,orgId,founder:params.deployerAddress,
+    requestedUsername:config.deployerUsername,fallbackUsername:normalizedName,
+    strictDeployerVersion:params.strictDeployerVersion,
+  };
+  const readiness=await inspectGenesisDeployment(check);
+  if(params.signer.getAddress){
+    let same=false;
+    try{same=ethers.utils.getAddress(await params.signer.getAddress())===readiness.founder;}catch{/* Never log transport/auth errors. */}
+    if(!same)throw new CliError('Founder registration signer does not match the selected wallet.',EXIT.PRECONDITION);
+  }
+  const { orgDeployer:orgDeployerAddr, accountRegistry:registryAddr } = readiness.infrastructure;
+  const deployerVersion=readiness.deployerVersion;
+
+  // A new selector or static mode must be verified against actual active
+  // infrastructure, not inferred from its VERSION or candidate ABI.
+  const verifyCapability=async()=>{
+    const unsigned=buildDeploymentParams(config,{orgId,metadataHash:ethers.constants.HashZero,registryAddr,
+      deployerAddress:readiness.founder,deployerUsername:'',regDeadline:0,regNonce:0,regSignature:'0x'});
+    const args={orgDeployerAddress:orgDeployerAddr,deployParams:unsigned,issuanceLimits:config.issuanceLimits};
+    const intent=params.zkConfig?buildDeployFullOrgWithZkEmail({...args,zkConfig:params.zkConfig}):buildDeployFullOrg(args);
+    await verifyOrgDeploymentCapability(check.provider,config,intent,readiness.founder,
+      config.paymaster?.funding?ethers.utils.parseEther(config.paymaster.funding):undefined,{simulateMirror:true});
+  };
+  await verifyCapability();
 
   // Upload org metadata to IPFS
   const metaCid = preparedHash ? bytes32ToCidV0(preparedHash) : await pinJson(serializedMetadata, ctx.ipfs);
   const metadataHash = preparedHash ?? metadataPointerToBytes32(metaCid);
 
-  // Get registration nonce for deployer
-  const registryContract = createReadContract(registryAddr, 'UniversalAccountRegistry', ctx.provider);
-  const regNonce: ethers.BigNumber = await registryContract.nonces(params.deployerAddress);
-  // 15 min validity by default — see DeployFullOrgParams.regDeadline.
-  const regDeadline = params.regDeadline ?? Math.floor(Date.now() / 1000) + 900;
-
-  // Sign EIP-712 registration message
-  const regSignature = await signRegisterAccount(params.signer, {
-    registryAddress: registryAddr,
-    chainId: ctx.chainId,
-    user: params.deployerAddress,
-    username: deployerUsername,
-    nonce: regNonce,
-    deadline: regDeadline,
-  });
-
-  const deployParams = buildDeploymentParams(config, {
-    orgId,
-    metadataHash,
-    registryAddr,
-    deployerAddress: params.deployerAddress,
-    deployerUsername,
-    regDeadline,
-    regNonce,
-    regSignature,
+  // Publication can take time. Do not authorize a new or changed username
+  // from stale reads. A concurrent transaction can still race inclusion.
+  try { requireUnchangedGenesisDeployment(readiness,await inspectGenesisDeployment(check)); await verifyCapability(); }
+  catch(error){
+    if(!preparedHash && error instanceof CliError)throw new CliError(error.message,error.code,
+      'Public deployment metadata was already pinned as '+metaCid+'. Inspect the current state before retrying.');
+    throw error;
+  }
+  let regDeadline=0,regNonce:ethers.BigNumberish=0,regSignature='0x',deployerUsername='';
+  if(readiness.registrationRequired){
+    deployerUsername=readiness.username;
+    regNonce=readiness.registrationNonce!;
+    regDeadline=params.regDeadline??Math.floor(Date.now()/1000)+900;
+    regSignature=await signRegisterAccount(params.signer,{
+      registryAddress:registryAddr,chainId:ctx.chainId,user:readiness.founder,
+      username:deployerUsername,nonce:regNonce,deadline:regDeadline,
+    });
+  }
+  const deployParams=buildDeploymentParams(config,{
+    orgId,metadataHash,registryAddr,deployerAddress:readiness.founder,
+    deployerUsername,regDeadline,regNonce,regSignature,
   });
 
   const txValue = config.paymaster?.funding
@@ -712,13 +798,15 @@ export async function deployFullOrgIntent(
   const buildArgs: DeployFullOrgArgs = {
     orgDeployerAddress: orgDeployerAddr,
     deployParams,
+    issuanceLimits: config.issuanceLimits,
     value: txValue,
     orgId,
     orgName: config.orgName,
   };
   const intent = params.zkConfig ? buildDeployFullOrgWithZkEmail({ ...buildArgs, zkConfig: params.zkConfig }) : buildDeployFullOrg(buildArgs);
   intent.meta.ipfs = { cid: metaCid, metadata };
-  intent.meta.summary = { ...intent.meta.summary, deployerVersion, deployerVersionVerified: true };
+  intent.meta.summary = { ...intent.meta.summary, deployerVersion, deployerVersionVerified: true,
+    founderUsername:readiness.username,founderRegistrationRequired:readiness.registrationRequired };
   return intent;
 }
 

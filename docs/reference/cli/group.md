@@ -83,7 +83,7 @@ pop group continuation [flags]
 | --- | --- | --- | --- | --- |
 | `--account` | string | yes | - | Original proposal caller address |
 | `--batch-file` | string | no | - | Exact configuration ExecutionCall[] JSON (configuration outcome) |
-| `--creation-calldata` | string | no | - | Exact MembershipAuthority createRole/createGroup calldata (creation continuation) |
+| `--creation-calldata` | string | no | - | Exact creationCall calldata, including the checked Executor wrapper if used |
 | `--creation-operation` | string | no | - | Optional ERC-4337 exact operation identity JSON |
 | `--creation-tx` | string | yes | - | Exact transaction that submitted the creation/configuration proposal |
 | `--execution-operation` | string | no | - | Optional independent execution operation identity JSON |

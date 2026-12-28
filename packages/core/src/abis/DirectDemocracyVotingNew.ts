@@ -1133,6 +1133,234 @@ export const DirectDemocracyVotingNewAbi = [
     "type": "error",
     "name": "InvalidString",
     "inputs": []
+  },
+  {
+    "inputs": [],
+    "name": "ElectorateChanged",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ExecutionExpired",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ExecutionTooEarly",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidBindingBallot",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "RecoveryTooEarly",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ReproposalRequired",
+    "type": "error"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint32",
+        "name": "minimumVoteMinutes",
+        "type": "uint32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint32",
+        "name": "reviewDelaySeconds",
+        "type": "uint32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint32",
+        "name": "executionWindowSeconds",
+        "type": "uint32"
+      }
+    ],
+    "name": "BindingTimingSet",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "rejectIndex",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint32",
+        "name": "quorum",
+        "type": "uint32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint8",
+        "name": "threshold",
+        "type": "uint8"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "voteBlock",
+        "type": "uint64"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "executableAfter",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "expiresAt",
+        "type": "uint256"
+      }
+    ],
+    "name": "BindingWindow",
+    "type": "event"
+  },
+  {
+    "inputs": [],
+    "name": "bindingTiming",
+    "outputs": [
+      {
+        "internalType": "uint32",
+        "name": "minimumVoteMinutes",
+        "type": "uint32"
+      },
+      {
+        "internalType": "uint32",
+        "name": "reviewDelaySeconds",
+        "type": "uint32"
+      },
+      {
+        "internalType": "uint32",
+        "name": "executionWindowSeconds",
+        "type": "uint32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      }
+    ],
+    "name": "proposalPolicy",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint8",
+            "name": "threshold",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint32",
+            "name": "quorum",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "voteBlock",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bool",
+            "name": "binding",
+            "type": "bool"
+          },
+          {
+            "internalType": "address",
+            "name": "executor",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "authority",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "electorateVersion",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint64",
+            "name": "executableAfter",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "expiresAt",
+            "type": "uint64"
+          }
+        ],
+        "internalType": "struct BallotPolicy.Snapshot",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "recoverExpiredPause",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint32",
+        "name": "minimumVoteMinutes",
+        "type": "uint32"
+      },
+      {
+        "internalType": "uint32",
+        "name": "reviewDelaySeconds",
+        "type": "uint32"
+      },
+      {
+        "internalType": "uint32",
+        "name": "executionWindowSeconds",
+        "type": "uint32"
+      }
+    ],
+    "name": "setBindingTiming",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidVotingAsset",
+    "type": "error"
   }
 ] as const;
 

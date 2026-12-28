@@ -67,6 +67,16 @@ describe('executeTx dry-run', () => {
     expect(result.txHash).toBeUndefined();
   });
 
+  it('reports explicit gas cap in dry run and refuses caps below estimation', async () => {
+    const contract = makeMockContract();
+    expect(await executeTx(contract, 'doThing', [], { dryRun: true, gasLimit: 3000000, directOnly: true })).toMatchObject({
+      success: true, dryRun: true, gasEstimate: '21000', gasLimit: '3000000',
+    });
+    for (const gasLimit of [0, 20000, 21000.5, Infinity]) expect(await executeTx(contract, 'doThing', [], { dryRun: true, gasLimit, directOnly: true })).toMatchObject({
+      success: false, errorCode: 'GAS_ESTIMATION_FAILED',
+    });
+  });
+
   it('emits the legacy dry-run txHash when POP_LEGACY_DRYRUN_TXHASH=1', async () => {
     process.env.POP_LEGACY_DRYRUN_TXHASH = '1';
     const result = await executeTx(makeMockContract(), 'doThing', [], { dryRun: true });

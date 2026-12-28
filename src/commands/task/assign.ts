@@ -140,7 +140,7 @@ export const assignHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'task.assign', run);
+        await withIdempotency(argv, ctx.orgId, 'task.assign', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

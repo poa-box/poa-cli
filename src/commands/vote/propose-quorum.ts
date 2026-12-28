@@ -54,7 +54,7 @@ export const proposeQuorumHandler = {
       if (!Number.isInteger(newQuorum) || newQuorum < 0 || newQuorum > 4294967295) throw new Error('Quorum must be a uint32 voter count (0 disables)');
 
       const contracts = await resolveVotingContracts(argv.org, argv.chain);
-      const { signer } = createSigner({ privateKey: argv.privateKey as string, chainId: argv.chain, rpcUrl: argv.rpc as string });
+      const { signer, chainId } = createSigner({ privateKey: argv.privateKey as string, chainId: argv.chain, rpcUrl: argv.rpc as string });
 
       if (!contracts.hybridVotingAddress) throw new Error('HybridVoting not deployed');
 
@@ -130,7 +130,7 @@ export const proposeQuorumHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, resolvedOrgId, 'vote.propose-quorum', run);
+        await withIdempotency(argv, resolvedOrgId, 'vote.propose-quorum', run, { chainId, address: signer.address });
       }
     } catch (err: any) {
       spin.stop();

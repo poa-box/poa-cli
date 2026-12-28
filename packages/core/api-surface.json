@@ -392,8 +392,14 @@
     "buildBootstrapConfig",
     "validateBootstrapConfig"
   ],
+  "deployment/genesis-preflight": [
+    "GenesisDeploymentReadiness",
+    "inspectGenesisDeployment",
+    "requireUnchangedGenesisDeployment"
+  ],
   "deployment/index": [
     "* (./bootstrap)",
+    "* (./genesis-preflight)",
     "* (./policy)"
   ],
   "deployment/policy": [
@@ -462,6 +468,9 @@
     "stringToBytes",
     "stringToBytes32",
     "toChecksumAddress"
+  ],
+  "encoding/canonical-call": [
+    "decodeCanonicalCall"
   ],
   "encoding/cid": [
     "CidCodecOptions",
@@ -599,6 +608,12 @@
     "validateGovernanceBatches",
     "votingLaneForBatches"
   ],
+  "governance/checked-authority": [
+    "CheckedCreationProvider",
+    "decodeAuthorityCreation",
+    "resolveAuthorityCreationCall",
+    "subjectReturnHash"
+  ],
   "governance/dd-authorization": [
     "DirectDemocracyAuthorizationData",
     "DirectDemocracyAuthorizationInput",
@@ -722,6 +737,7 @@
     "planRoleCreation",
     "requireLivePlanningSnapshot",
     "requirePlanningFact",
+    "resolveRoleCreationPlan",
     "validateExistingRolePlanFreshness",
     "validateRoleCreationFreshness",
     "validateRolePlanFreshness"
@@ -1836,7 +1852,8 @@
     "setMetadataAdminTitle",
     "signRegisterAccount",
     "updateOrgMetaIntent",
-    "validateOrgDeployConfig"
+    "validateOrgDeployConfig",
+    "verifyOrgDeploymentCapability"
   ],
   "tx/paymaster": [
     "AdminCallRegisterArgs",
@@ -1873,7 +1890,8 @@
     "encodeProjectStruct",
     "encodeProjectStructRaw",
     "proposeProjectIntent",
-    "requireProjectCapRaw"
+    "requireProjectCapRaw",
+    "resolveCheckedProjectId"
   ],
   "tx/task": [
     "ApplyForTaskArgs",

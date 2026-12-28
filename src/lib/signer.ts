@@ -34,6 +34,14 @@ export function createSigner(opts: {
       + 'Unset POP_READONLY to enable write commands.'
     );
   }
+  if (process.env.POP_ENV_FILE !== undefined) {
+    if (opts.privateKey && opts.privateKey.toLowerCase() !== process.env.POP_PRIVATE_KEY?.toLowerCase()) {
+      throw new Error('Explicit actor profile does not allow a different signing key.');
+    }
+    if (opts.chainId !== undefined && process.env.POP_DEFAULT_CHAIN && opts.chainId !== Number(process.env.POP_DEFAULT_CHAIN)) {
+      throw new Error('Explicit actor profile does not allow signing on a different chain.');
+    }
+  }
   const key = opts.privateKey || process.env.POP_PRIVATE_KEY;
   if (!key) {
     throw new Error(
@@ -45,7 +53,13 @@ export function createSigner(opts: {
   const config = opts.allowCustomChain ? { chainId: opts.chainId!, resolvedRpc: opts.rpcUrl! } : resolveNetworkConfig(opts.chainId);
   const rpcUrl = opts.rpcUrl || config.resolvedRpc;
   const provider = new ethers.providers.JsonRpcProvider(rpcUrl, config.chainId);
-  const signer = new ethers.Wallet(key, provider);
+  let signer: ethers.Wallet;
+  try { signer = new ethers.Wallet(key, provider); }
+  catch { throw new Error('The configured private key is invalid.'); }
+  if (process.env.POP_ENV_FILE !== undefined && process.env.POP_ADDRESS &&
+      signer.address.toLowerCase() !== process.env.POP_ADDRESS.toLowerCase()) {
+    throw new Error('Explicit actor profile wallet does not match POP_ADDRESS.');
+  }
 
   return {
     signer,

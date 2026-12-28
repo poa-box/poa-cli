@@ -19,6 +19,9 @@ describe('CLI authorized sponsorship account', () => {
     const explicit = { privateKey: environmentWallet.privateKey as `0x${string}`, orgId: process.env.POP_ORG_ID as `0x${string}`, hatId: 9n };
     expect(resolveTransactionSponsorship(selected, { sponsored: explicit })).toBe(explicit);
   });
+  it('an explicit direct gas cap cannot silently become a sponsored user operation', () => {
+    expect(resolveTransactionSponsorship(selected, { gasLimit: 3000000, directOnly: true })).toBeUndefined();
+  });
   it('read-only mode never auto-configures sponsorship even for an exportable Wallet', () => {
     process.env.POP_READONLY = '1'; expect(resolveTransactionSponsorship(selected)).toBeUndefined();
   });

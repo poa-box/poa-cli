@@ -397,6 +397,19 @@ describe('withIdempotency', () => {
     expect(out).toContain('0xabc');
   });
 
+  it('does not consult or record cache during dry run, and scopes keys per actor and chain', async () => {
+    const run = vi.fn().mockResolvedValue({ taskId: '9' });
+    const argv = { idempotencyKey: 'same' };
+    const actor = { chainId: 100, address: '0xAA' };
+    await withIdempotency({ ...argv, dryRun: true }, 'org', 'task.create', run, actor);
+    await withIdempotency(argv, 'org', 'task.create', run, actor);
+    await withIdempotency(argv, 'org', 'task.create', run, { ...actor, address: '0xaa' });
+    await withIdempotency(argv, 'org', 'task.create', run, { ...actor, address: '0xbb' });
+    await withIdempotency(argv, 'org', 'task.create', run, { ...actor, chainId: 42161 });
+    await withIdempotency({ ...argv, dryRun: true }, 'org', 'task.create', run, actor);
+    expect(run).toHaveBeenCalledTimes(5);
+  });
+
   it('honors --no-idempotency by always running', async () => {
     const run = vi.fn().mockResolvedValue({ txHash: '0x1' });
     const argv = { name: 'same task', noIdempotency: true };

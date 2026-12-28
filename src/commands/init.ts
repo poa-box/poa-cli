@@ -25,7 +25,7 @@ import { ethers } from 'ethers';
 import { resolve, join } from 'path';
 import { homedir } from 'os';
 import { existsSync } from 'fs';
-import { NETWORKS, getNetworkByChainId, getNetworkNameByChainId } from '../config/networks';
+import { NETWORKS, HOME_CHAIN_ID, getNetworkByChainId, getNetworkNameByChainId } from '../config/networks';
 import { writeEnvFile } from '../lib/envfile';
 import { isInteractive, select, input, confirm } from '../lib/prompt';
 import { CliError, AbortedError } from '../lib/errors';
@@ -40,6 +40,9 @@ interface InitArgs {
   force?: boolean;
   /** Hidden test override: write to this exact path instead of ./.env | ~/.pop/.env. */
   file?: string;
+  'env-file'?: string;
+  'profile-file'?: string;
+  'show-mnemonic'?: boolean;
   json?: boolean;
 }
 
@@ -55,7 +58,9 @@ const POP_CHAIN_IDS = [100, 42161] as const;
 type KeyChoice = 'generate' | 'import' | 'skip';
 
 /** Resolve the env file we will write, honoring --file (test) then --global. */
-export function resolveTargetFile(argv: { file?: string; global?: boolean }): string {
+export function resolveTargetFile(argv: { file?: string; envFile?: string; profileFile?: string; global?: boolean }): string {
+  if (argv.profileFile) return resolve(argv.profileFile);
+  if (argv.envFile) return resolve(argv.envFile);
   if (argv.file) return resolve(argv.file);
   if (argv.global) return join(homedir(), '.pop', '.env');
   return resolve(process.cwd(), '.env');
@@ -88,12 +93,24 @@ export const initHandler = {
       .option('global', { type: 'boolean', default: false, describe: 'Write ~/.pop/.env (per-user) instead of ./.env (project-local)' })
       .option('force', { type: 'boolean', default: false, describe: 'Overwrite an existing target .env file' })
       // Hidden test seam: write to an explicit path.
-      .option('file', { type: 'string', hidden: true, describe: 'Write to this exact path (testing)' })
+      .option('file', { type: 'string', hidden: true, describe: 'Write to this exact path (legacy alias)' })
+      .option('profile-file', { type: 'string', describe: 'Write a separate wallet profile at this path' })
+      // Node 24 parses --env-file itself even after the script path. Use
+      // --profile-file as the public spelling; retain the alias for callers
+      // using an explicit node -- boundary or a programmatic command parser.
+      .option('env-file', { type: 'string', hidden: true, describe: 'Legacy alias for --profile-file' })
+      .option('show-mnemonic', { type: 'boolean', default: true, describe: 'Print recovery mnemonic for generated wallet; use --no-show-mnemonic for automation (private key stays in protected file)' })
       .example('pop init', 'Interactive setup: pick a chain, create or import a wallet, write ./.env')
       .example('pop init --generate-key --chain 100 --global', 'Non-interactive: fresh wallet on Gnosis, written to ~/.pop/.env'),
 
   handler: async (argv: ArgumentsCamelCase<InitArgs>) => {
     try {
+      if (process.env.POP_READONLY === '1') {
+        throw new CliError('POP_READONLY=1 — this process cannot initialize a writable wallet profile.', EXIT.USAGE);
+      }
+      if ([argv.profileFile, argv.envFile, argv.file, argv.global].filter(Boolean).length > 1) {
+        throw new CliError('Specify only one of --profile-file, --file, or --global.', EXIT.USAGE);
+      }
       const targetFile = resolveTargetFile(argv);
 
       // Refuse to clobber unless --force — check up front so we fail before any
@@ -105,7 +122,10 @@ export const initHandler = {
         );
       }
 
-      const interactive = isInteractive();
+      // In machine output or silent recovery mode, never print the mnemonic
+      // via a TTY prompt alongside the requested JSON.
+      const interactive = isInteractive() && !output.isJsonMode();
+      const showMnemonic = argv.showMnemonic !== false;
 
       // ── Resolve chain, key, org via the appropriate path ────────────────
       let chainId: number;
@@ -210,7 +230,12 @@ export const initHandler = {
 
       // ── Build the env var map (stable, human-readable order) ────────────
       const vars: Record<string, string> = {};
-      if (privateKey) vars.POP_PRIVATE_KEY = privateKey;
+      if (privateKey) {
+        vars.POP_PRIVATE_KEY = privateKey;
+        // Explicit per-actor profiles bind signing and observation to the
+        // same public address. Leave ordinary legacy dotenv behavior as-is.
+        if ((argv.profileFile || argv.envFile) && generatedAddress) vars.POP_ADDRESS = generatedAddress;
+      }
       vars.POP_DEFAULT_CHAIN = String(chainId);
       if (org) vars.POP_DEFAULT_ORG = org;
 
@@ -227,7 +252,7 @@ export const initHandler = {
       if (interactive) {
         // Show the mnemonic BEFORE the confirm so the user has already been
         // warned to save it by the time they approve writing it to disk.
-        if (mnemonicToShow) {
+        if (mnemonicToShow && showMnemonic) {
           output.warn('SAVE YOUR MNEMONIC — it will not be shown again:');
           console.log('');
           console.log(`    ${mnemonicToShow}`);
@@ -240,13 +265,15 @@ export const initHandler = {
       }
 
       // ── Write ───────────────────────────────────────────────────────────
-      writeEnvFile(targetFile, vars);
+      writeEnvFile(targetFile, vars, { overwrite: Boolean(argv.force) });
 
       // ── Report ──────────────────────────────────────────────────────────
       const networkName = getNetworkNameByChainId(chainId) ?? `chain ${chainId}`;
       const nextSteps = [
         privateKey ? undefined : 'Set POP_PRIVATE_KEY (export it, or add it to the file above)',
-        'pop user register --username <name>',
+        (argv.profileFile || argv.envFile) && chainId !== HOME_CHAIN_ID
+          ? `For cross-chain agent registration, use pop agent onboard --username <name> --org <org> --username-chain ${HOME_CHAIN_ID} --skip-identity --skip-delegation --dry-run (agent package required).`
+          : 'pop user register --username <name>',
         org ? `pop user join --org ${org}` : 'pop user join --org <org>',
         'pop task list',
       ].filter(Boolean) as string[];
@@ -262,7 +289,7 @@ export const initHandler = {
           wallet: generatedAddress ?? null,
           keyStored: Boolean(privateKey),
           generatedWallet: Boolean(mnemonicToShow),
-          mnemonic: mnemonicToShow ?? null,
+          mnemonic: showMnemonic ? mnemonicToShow ?? null : null,
           org: org ?? null,
           nextSteps,
         });
@@ -271,7 +298,7 @@ export const initHandler = {
 
       // Non-interactive generate-key path never hit the pre-confirm banner
       // above, so show the mnemonic once here before the success summary.
-      if (mnemonicToShow && !interactive) {
+      if (mnemonicToShow && !interactive && showMnemonic) {
         output.warn('SAVE YOUR MNEMONIC — it will not be shown again:');
         console.log('');
         console.log(`    ${mnemonicToShow}`);
@@ -296,7 +323,8 @@ export const initHandler = {
         output.error(err.message, { suggestion: err.suggestion });
         process.exit(err.code);
       }
-      output.error(err?.message || String(err));
+      // Do not expose rejected private-key material in dependency errors.
+      output.error('Could not initialize wallet profile. Confirm the path is writable and use valid setup arguments.');
       process.exit(EXIT.USAGE);
     }
   },

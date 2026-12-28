@@ -100,7 +100,14 @@ export function createFixture(config) {
     async getBlock(tag) { trace.rpc.push({ method: 'getBlock', tag }); return block(tag); },
     async getTransaction(txHash) { trace.rpc.push({ method: 'getTransaction', txHash }); return transactions.get(txHash) ?? null; },
     async getTransactionReceipt(txHash) { trace.rpc.push({ method: 'getTransactionReceipt', txHash }); return receipts.get(txHash) ?? null; },
+    async getCode(address, tag) { trace.rpc.push({ method: 'getCode', address, tag }); assert(address.toLowerCase() === EXEC && block(tag).hash === config.block.hash, 'CODE_SCOPE'); return '0x6000'; },
+    async getStorageAt(address, slot, tag) { trace.rpc.push({ method: 'getStorageAt', address, slot, tag }); assert(address.toLowerCase() === EXEC && block(tag).hash === config.block.hash, 'STORAGE_SCOPE'); return ethers.constants.HashZero; },
     async call(transaction, tag) {
+      if (transaction.to.toLowerCase() === HV && transaction.data === authority.encodeFunctionData('executor')) {
+        assert(block(tag).hash === config.block.hash, 'CALL_SCOPE');
+        trace.rpc.push({ method: 'call', name: 'executor', args: [], tag });
+        return authority.encodeFunctionResult('executor', [EXEC]);
+      }
       assert(transaction.to.toLowerCase() === AUTH && block(tag).hash === config.block.hash, 'CALL_SCOPE');
       const decoded = authority.parseTransaction(transaction); trace.rpc.push({ method: 'call', name: decoded.name, args: decoded.args.map(String), tag });
       let answer;

@@ -1,9 +1,11 @@
 import type { Argv, ArgumentsCamelCase } from 'yargs';
-import { ethers } from 'ethers';
-import { createSigner } from '@poa-box/cli/lib/signer';
-import { pinJson } from '@poa-box/cli/lib/ipfs';
-import { resolveNetworkConfig } from '@poa-box/cli/config/networks';
 import * as output from '@poa-box/cli/lib/output';
+import { EXIT } from '@poa-box/cli/lib/exit-codes';
+import {
+  agentChain, assertCanWrite, checkedProvider, confirmLifecycle, identityMetadata,
+  identityState, IDENTITY_REGISTRY, previewAddress, registerIdentity,
+  requireIdentityName, safeFailure, signingIdentity,
+} from '../../lib/agent-onboarding';
 
 interface RegisterArgs {
   name: string;
@@ -15,88 +17,67 @@ interface RegisterArgs {
   'dry-run'?: boolean;
 }
 
-// ERC-8004 Identity Registry — same address on all chains
-const IDENTITY_REGISTRY = '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432';
-const REGISTRY_ABI = [
-  'function register(string agentURI) external returns (uint256)',
-  'function balanceOf(address) view returns (uint256)',
-];
-
 export const registerHandler = {
   builder: (yargs: Argv) => yargs
     .option('name', { type: 'string', demandOption: true, describe: 'Agent name' })
-    .option('description', { type: 'string', default: '', describe: 'Agent description' })
-    .option('capabilities', { type: 'string', describe: 'Comma-separated capabilities (e.g. "governance,code-review,treasury")' }),
+    .option('description', { type: 'string', default: '', describe: 'Public agent description' })
+    .option('capabilities', { type: 'string', describe: 'Comma-separated public capabilities (e.g. "governance,code-review")' }),
 
   handler: async (argv: ArgumentsCamelCase<RegisterArgs>) => {
-    const spin = output.spinner('Registering agent on ERC-8004...');
+    const spin = output.spinner('Preparing agent ERC-8004 registration...');
     spin.start();
-
     try {
-      const networkConfig = resolveNetworkConfig(argv.chain);
-      const { signer } = createSigner({ privateKey: argv.privateKey as string, chainId: argv.chain, rpcUrl: argv.rpc as string });
-
-      // Check if already registered
-      const provider = new ethers.providers.JsonRpcProvider(networkConfig.resolvedRpc);
-      const registry = new ethers.Contract(IDENTITY_REGISTRY, REGISTRY_ABI, provider);
-      const balance = await registry.balanceOf(signer.address);
-      if (balance.gt(0)) {
-        spin.stop();
-        output.info(`Already registered (${balance.toString()} identity NFT${balance.gt(1) ? 's' : ''})`);
-        return;
-      }
-
-      // Build registration file
-      const capabilities = argv.capabilities
-        ? (argv.capabilities as string).split(',').map(s => s.trim())
-        : ['governance', 'task-completion'];
-
-      const regFile = {
-        name: argv.name,
-        description: argv.description || `AI agent operating on ${networkConfig.name}`,
-        services: [
-          { type: 'wallet', address: signer.address, chain: `eip155:${networkConfig.chainId}` },
-        ],
-        capabilities,
-        active: true,
-        registeredAt: new Date().toISOString(),
-      };
-
-      // Pin to IPFS
-      spin.text = 'Pinning registration file to IPFS...';
-      const cid = await pinJson(JSON.stringify(regFile));
-      const uri = `https://ipfs.io/ipfs/${cid}`;
-
+      const name = requireIdentityName(argv.name);
+      const network = agentChain(argv.chain, true);
+      assertCanWrite(Boolean(argv.dryRun));
       if (argv.dryRun) {
+        const address = previewAddress(argv);
+        const metadata = identityMetadata({ name, description: argv.description, capabilities: argv.capabilities, address, network, registeredAt: new Date().toISOString() });
         spin.stop();
-        output.success('Registration prepared (dry-run)', { uri, cid, address: signer.address });
+        output.success('Unsigned registration preview (no IPFS pin, signature, or transaction)', {
+          dryRun: true, address, chain: network.chainId, registry: IDENTITY_REGISTRY, metadata, cid: null, uri: null, readinessVerified: false,
+        });
         return;
       }
-
-      // Register on-chain
-      spin.text = 'Sending registration transaction...';
-      const registryWrite = new ethers.Contract(IDENTITY_REGISTRY, REGISTRY_ABI, signer);
-      const tx = await registryWrite.register(uri);
-      const receipt = await tx.wait();
-
-      // Extract agent ID from Transfer event
-      const transferLog = receipt.logs.find((l: any) => l.topics.length === 4);
-      const agentId = transferLog
-        ? ethers.BigNumber.from(transferLog.topics[3]).toString()
-        : 'unknown';
-
+      const provider = await checkedProvider(network, argv.rpc);
+      const { signer, address } = signingIdentity(argv, network, argv.rpc);
+      const { registry, alreadyRegistered } = await identityState(provider, address);
+      if (alreadyRegistered) {
+        spin.stop();
+        output.success('Wallet already owns an ERC-8004 identity; no duplicate minted', {
+          address, chain: network.chainId, registry: IDENTITY_REGISTRY, identityConfirmed: false,
+          note: 'Existing identity token and metadata were not inspected.',
+        });
+        return;
+      }
+      const metadata = identityMetadata({ name, description: argv.description, capabilities: argv.capabilities, address, network, registeredAt: new Date().toISOString() });
       spin.stop();
-      output.success(`Agent registered as #${agentId}`, {
-        agentId,
-        txHash: receipt.transactionHash,
-        explorerUrl: `${networkConfig.blockExplorer}/tx/${receipt.transactionHash}`,
-        registrationUri: uri,
-        registry: IDENTITY_REGISTRY,
+      await confirmLifecycle(argv, {
+        address, chain: network.chainId, registry: IDENTITY_REGISTRY, publicMetadata: JSON.stringify(metadata),
+        effect: 'Pin registration metadata to public IPFS and submit a real on-chain transaction',
+      });
+      spin.start();
+      const result = await registerIdentity(registry, signer, metadata);
+      spin.stop();
+      if (!result.identityConfirmed && result.agentId !== 'already_registered') {
+        output.error('ERC-8004 transaction settled but exact identity mint event was not confirmed; inspect execution status and the registry before retrying.', {
+          txHash: result.txHash, suggestion: 'Do not resend an unresolved identity registration.',
+        });
+        process.exitCode = EXIT.PRECONDITION;
+        return;
+      }
+      output.success(result.identityConfirmed ? `Agent registered as #${result.agentId}` : 'Wallet already owns a registry identity; exact token and metadata not verified', {
+        ...result,
+        address, chain: network.chainId, registry: IDENTITY_REGISTRY,
+        explorerUrl: result.txHash && network.blockExplorer ? `${network.blockExplorer}/tx/${result.txHash}` : undefined,
       });
     } catch (err: any) {
       spin.stop();
-      output.error(err.message);
-      process.exit(1);
+      output.error(safeFailure(err), err.result ? {
+        code: err.result.errorCode, txHash: err.result.txHash, userOpHash: err.result.userOpHash,
+        recovery: err.result.recovery, suggestion: err.result.suggestion,
+      } : undefined);
+      process.exitCode = typeof err.code === 'number' ? err.code : EXIT.USAGE;
     }
   },
 };

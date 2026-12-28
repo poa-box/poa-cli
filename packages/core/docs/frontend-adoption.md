@@ -41,7 +41,7 @@ resend an ambiguous operation. Match hash and EntryPoint for receipt outcomes.
 | Task/project builders, metadata and task mutation/receipts | `tx/task`, `tx/project`, `metadata/task`, `metadata/folders`, `tasks/policy`, `tasks/receipts` |
 | Authority permission/context/group and membership planning | `authority/permissions`, `authority/lifecycle`, `authority/activation`, `tx/authority` |
 | Education reads and intent builders | `reads/education`, `tx/education` |
-| Organization metadata, version policy and bootstrap | `metadata/org`, `deployment/policy`, `deployment/bootstrap`, `tx/org` |
+| Organization metadata, checked genesis, version policy and bootstrap | `metadata/org`, `deployment/genesis-preflight`, `deployment/policy`, `deployment/bootstrap`, `tx/org` |
 | Votes and governance batches/classes/roles/elections | `tx/vote`, `tx/governance`, `governance/*`, `reads/vote` |
 | Treasury sends, distributions and histories | `treasury/planning`, `treasury/distributions`, `metadata/distribution`, `reads/treasury` |
 | Email allowlists and prepared claim proofs | `email/allowlist`, `email/proof`, `tx/zkemail` |
@@ -51,6 +51,24 @@ resend an ambiguous operation. Match hash and EntryPoint for receipt outcomes.
 | Strict vote vectors, lightweight account defaults, historical pointer reads | `governance/validation`, `accounts/constants`, `encoding/legacy-pointer` |
 | Diagnostic error trees | `errors/envelope`, `errors/compat`, `error-catalog` |
 | External cashout request schema | `integrations/cashout` (isolated external configuration) |
+
+
+For native-organization genesis, `inspectGenesisDeployment` in
+`deployment/genesis-preflight` is an unsigned read-only gate. Supply the trusted
+provider, selected chain, indexed infrastructure, normalized org ID and public
+founder/name selection. It verifies production address pins and actual
+proxy/manager/registry links, active implementations, serving factories, registry ownership,
+unused organization ID and whether the founder's username is existing or
+available. An existing matching founder needs no signup signature; a different
+explicit username is rejected. No chain lock is implied by these reads.
+
+`deployFullOrgIntent` performs the same gate before any new metadata pin or
+registration signature, simulates unsigned genesis at the deploy gas cap, and checks the state again afterward. It **can publish
+metadata and ask the host to sign**, so call it only after the user authorizes
+those effects. A trusted wallet adapter's `getAddress` (when present) must
+match the founder. Pure `buildDeployFullOrg` and prepared calldata preview
+remain offline encoders, not verified deployment readiness. The actual
+transaction and resulting founder state must still be inspected at inclusion.
 
 The authority-only protocol does not restore retired eligibility/Hats control
 surfaces. Diagnostic compatibility errors are not permission or method support.
@@ -738,3 +756,17 @@ association remains unknown with the creation proof retained in observations.
 The independent consumer exercises this same public path with synthetic transport
 fixtures. Its success is not evidence of frontend adoption, deployed counters,
 serving completeness or Test6 behavior; those need the assigned acceptance owner.
+
+
+### Live authority creation on Executor v7
+
+The low-level synchronous role planners remain pure raw ABI encoders for legacy
+and offline consumers. Before submitting any creation plan on a live org, use
+`resolveRoleCreationPlan(result, provider, scope, blockNumber)` and compare the
+resolved fingerprint on a fresh pinned observation immediately before signing.
+It checks the bound modules, resolves the Executor implementation and simulates
+the exact checked creation when supported. Do not treat raw offline output or
+an unavailable RPC capability as permission to submit. The higher-level
+`reviewRoleOperation` / `prepareRoleOperation` / `revalidatePreparedRoleOperation`
+facade performs this resolution itself. Custom live RPC adapters must expose
+`getStorageAt` and `getCode` as well as `call` and the canonical receipt readers.

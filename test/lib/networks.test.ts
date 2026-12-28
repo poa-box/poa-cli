@@ -86,3 +86,15 @@ describe('activity response DD proposals extraction', () => {
     expect(activeDD).toHaveLength(0);
   });
 });
+
+describe('explicit default-chain endpoint isolation', () => {
+  it('uses generic endpoints on the configured chain, not other chains', async () => {
+    const { resolveNetworkConfig } = await import('../../packages/core/src/chains');
+    const endpoints = { POP_DEFAULT_CHAIN: '100', POP_RPC_URL: 'http://rpc.invalid', POP_SUBGRAPH_URL: 'http://graph.invalid' };
+    expect(resolveNetworkConfig(100, endpoints).resolvedRpc).toBe(endpoints.POP_RPC_URL);
+    expect(resolveNetworkConfig(100, endpoints).resolvedSubgraph).toBe(endpoints.POP_SUBGRAPH_URL);
+    expect(resolveNetworkConfig(42161, endpoints).resolvedRpc).not.toBe(endpoints.POP_RPC_URL);
+    expect(resolveNetworkConfig(42161, endpoints).resolvedSubgraph).not.toBe(endpoints.POP_SUBGRAPH_URL);
+    expect(resolveNetworkConfig(100, { ...endpoints, POP_GNOSIS_RPC: 'http://specific.invalid' }).resolvedRpc).toBe('http://specific.invalid');
+  });
+});

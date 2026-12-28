@@ -1,6 +1,7 @@
 /** Stateless role operations. Read/review do not publish; prepare only invokes the
  * explicitly supplied document publisher. No signing, sending, retries or host storage. */
 import { ethers } from 'ethers';
+import { decodeAuthorityCreation, type CheckedCreationProvider } from './checked-authority';
 import { assertSourceBlock, knownFact, unknownFact, Fact, PlanResult, requireCompleteSnapshot } from '../data/facts';
 import { getAbi } from '../contracts';
 import { decodeCanonicalCall } from '../reads/provenance';
@@ -11,11 +12,11 @@ import { mergeVerifiedAllowlist, VerifiedAllowlist, verifyAllowlistDocument } fr
 import { normalizeSubjectId, predictNextSubjectIds, subjectCreationRaceFacts } from '../authority/ids';
 import { ExecutionCall } from '../tx/governance';
 import { buildRoleMetadata } from '../metadata/role';
-import { planExistingRoleConfiguration, planRoleConfiguration, planRoleCreation, requirePlanningFact, RoleConfigurationRequest, RolePlanningContext } from './role-planning';
+import { planExistingRoleConfiguration, planRoleConfiguration, planRoleCreation, resolveRoleCreationPlan, governancePlanBlocked, requirePlanningFact, RoleConfigurationRequest, RolePlanningContext } from './role-planning';
 import { readRoleConfigurationOutcome, readRoleContinuation } from './role-continuation';
 import { active, blockFresh, capabilityDemand, clock, failure, finishObservation, observe, readBase, roleDemand, same, transport, validateScope } from './role-operation-observer';
 import type { PreparedRoleOperation, PrepareRoleOperationInput, ReadRoleOperationEvidenceInput, ReadRoleOperationStatusInput, ReviewRoleOperationInput,
-  RoleOperationDocument, RoleOperationEffect, RoleOperationEvidence, RoleOperationObservationSet, RoleOperationRequest, RoleOperationResult, RoleOperationReview, RoleOperationRole, RoleOperationStatus } from './role-operation-types';
+  RoleOperationDocument, RoleOperationEffect, RoleOperationEvidence, RoleOperationObservationSet, RoleOperationRequest, RoleOperationResult, RoleOperationReview, RoleOperationRole, RoleOperationScope, RoleOperationStatus } from './role-operation-types';
 export type * from './role-operation-types';
 
 const SYMBOLIC_POINTER = '0x' + '01'.repeat(32);
@@ -120,7 +121,13 @@ async function evidenceWithTransport(input: ReadRoleOperationEvidenceInput, io: 
     return { status: 'ready', data, consequences: [] };
   } catch (error) { return failure(error, observations, (error as Error)?.message === 'ROLE_EMAIL_ALREADY_REGISTERED' ? 'blocked' : 'unknown'); }
 }
-async function buildReviewed(input: ReviewRoleOperationInput, evidence: RoleOperationEvidence): Promise<{ plan: PlanResult<Plan>; documents: RoleOperationDocument[]; planningRequest: RoleConfigurationRequest }> {
+type RoleOperationEvidenceProvider = ReturnType<typeof transport>['provider'];
+async function bindCreationPlan(plan: PlanResult<Plan>, provider: RoleOperationEvidenceProvider, scope: RoleOperationScope, evidence: RoleOperationEvidence): Promise<PlanResult<Plan>> {
+  if (plan.status !== 'ready' || !plan.data.createsSubject) return plan;
+  if (!provider.getCode || !provider.getStorageAt) return governancePlanBlocked(new Error('ROLE_EXECUTOR_CAPABILITY_UNAVAILABLE'));
+  return resolveRoleCreationPlan(plan, provider as CheckedCreationProvider, scope, Number(evidence.freshness.block.number));
+}
+async function buildReviewed(input: ReviewRoleOperationInput, evidence: RoleOperationEvidence, provider: RoleOperationEvidenceProvider): Promise<{ plan: PlanResult<Plan>; documents: RoleOperationDocument[]; planningRequest: RoleConfigurationRequest }> {
   const { request, scope } = input, role = request.role;
   const documents: RoleOperationDocument[] = [];
   const document = (key: RoleOperationDocument['key'], json: string) => documents.push(freeze({ key, json, digest: ethers.utils.id(json) }));
@@ -154,7 +161,7 @@ async function buildReviewed(input: ReviewRoleOperationInput, evidence: RoleOper
       ...(r.kind === 'Role' ? { maxMembers: r.maxMembers } : { memberRoleIds: r.memberRoleIds }) } })
     : request.mode === 'existing' ? planExistingRoleConfiguration({ ...common, request: r, subjectId: request.subjectId })
       : planRoleConfiguration({ ...common, request: r, allocations: evidence.allocations!, proposals: evidence.proposals! });
-  return { plan, documents, planningRequest: r };
+  return { plan: await bindCreationPlan(plan, provider, scope, evidence), documents, planningRequest: r };
 }
 function observationsFrom(e: RoleOperationEvidence): RoleOperationObservationSet { return { authority: e.authoritySnapshot, planning: e.context,
   ...(e.allocations ? { allocations: e.allocations } : {}), ...(e.proposals ? { proposals: e.proposals } : {}) }; }
@@ -171,7 +178,7 @@ export async function reviewRoleOperation(input: ReviewRoleOperationInput): Prom
     const observed = await evidenceWithTransport(safe, io);
     if (observed.status !== 'ready') return observed;
     evidence = observed.data;
-    const { plan, documents, planningRequest } = await buildReviewed(safe, evidence);
+    const { plan, documents, planningRequest } = await buildReviewed(safe, evidence, io.provider);
     if (plan.status !== 'ready') return { ...plan, observations: observationsFrom(evidence) };
     active(input.signal);
     // Document fetching is asynchronous; canonicality and the clock are rechecked
@@ -231,7 +238,8 @@ export async function prepareRoleOperation(input: PrepareRoleOperationInput): Pr
     if (after.status !== 'ready') return retain(after, documents);
     binding(input);
     // Rebuild through the same strict planner with named actual pointers. Never patch calldata.
-    const final = finalPlan(safe, after.data, documents);
+    const final = await finalPlan(safe, after.data, documents);
+    binding(input); active(input.signal);
     if (final.status !== 'ready') return retain(final, documents);
     blockFresh(after.data.evidence.freshness.block, input.sources, after.data.evidence.context.source.observedAt!);
     const prepared = freeze({ mode: after.data.mode, ...(after.data.subjectId ? { subjectId: after.data.subjectId } : {}),
@@ -242,7 +250,7 @@ export async function prepareRoleOperation(input: PrepareRoleOperationInput): Pr
     return { status: 'ready', data: prepared, consequences: prepared.consequences };
   } catch (error) { abortReceipts(error, documents); return retain(failure(error), documents); }
 }
-function finalPlan(input: PrepareRoleOperationInput, review: RoleOperationReview, documents: PreparedRoleOperation['documents']): PlanResult<Plan> {
+async function finalPlan(input: PrepareRoleOperationInput, review: RoleOperationReview, documents: PreparedRoleOperation['documents']): Promise<PlanResult<Plan>> {
   const record = reviews.get(review)!;
   const metadata = documents.find(row => row.key === 'role-metadata');
   const email = documents.find(row => row.key === 'email-allowlist');
@@ -256,7 +264,18 @@ function finalPlan(input: PrepareRoleOperationInput, review: RoleOperationReview
       ...(role.kind === 'Role' ? { maxMembers: role.maxMembers } : { memberRoleIds: role.memberRoleIds }) } })
     : record.request.mode === 'existing' ? planExistingRoleConfiguration({ ...common, request: role, subjectId: record.request.subjectId })
       : planRoleConfiguration({ ...common, request: role, allocations: e.allocations!, proposals: e.proposals! });
-  return plan;
+  const io = transport({ ...input, bounds: record.bounds });
+  const resolved = await bindCreationPlan(plan, io.provider, input.scope, e);
+  if (resolved.status === 'ready' && resolved.data.createsSubject) {
+    // The symbolic metadata preview and final CID may differ, but the expected
+    // returned subject ID and Executor mode must not change.
+    const prior = decodeAuthorityCreation(record.plan.batch[0], input.scope.contracts);
+    const current = decodeAuthorityCreation(resolved.data.batch[0], input.scope.contracts);
+    if (prior.expectedReturnHash !== current.expectedReturnHash) return governancePlanBlocked(new Error('STALE_ROLE_OPERATION_REVIEW'));
+    const block = await io.provider.getBlock(Number(e.freshness.block.number));
+    assertSourceBlock(block ? { number: String(block.number), hash: block.hash, timestamp: String(block.timestamp) } : undefined, e.freshness.block);
+  }
+  return resolved;
 }
 export async function revalidatePreparedRoleOperation(input: PrepareRoleOperationInput & { prepared: PreparedRoleOperation }): Promise<RoleOperationResult<PreparedRoleOperation>> {
   try {
@@ -265,7 +284,8 @@ export async function revalidatePreparedRoleOperation(input: PrepareRoleOperatio
     const current = await renewed(input, record);
     if (current.status !== 'ready') return retain(current, input.prepared.documents);
     binding(input);
-    const rebuilt = finalPlan(input, current.data, input.prepared.documents);
+    const rebuilt = await finalPlan(input, current.data, input.prepared.documents);
+    binding(input); active(input.signal);
     if (rebuilt.status !== 'ready') return retain(rebuilt, input.prepared.documents);
     const batch = rebuilt.data.batch.map(call => ({ ...call, value: ethers.BigNumber.from(call.value).toString() }));
     if (key(batch) !== handle.batchKey) return retain(failure(new Error('STALE_ROLE_OPERATION_PREPARED'), observationsFrom(current.data.evidence), 'blocked'), input.prepared.documents);
@@ -281,7 +301,7 @@ async function requireConfigurationSubject(input: ReadRoleOperationStatusInput, 
   const { scope, configuration } = input, batch = configuration!.batch, id = normalizeSubjectId(subjectId);
   if (!batch.length || batch.length > 20) throw new Error('EXACT_ROLE_CONFIGURATION_BATCH_REQUIRED');
   const authority = new ethers.utils.Interface(getAbi('MembershipAuthority'));
-  const kind = decodeCanonicalCall(authority, input.creation.call.calldata).name === 'createRole' ? 'Role' : 'Group';
+  const kind = decodeAuthorityCreation(input.creation.call, scope.contracts).create.name === 'createRole' ? 'Role' : 'Group';
   const bound = (value: ethers.BigNumberish) => normalizeSubjectId(ethers.BigNumber.from(value).toString()) === id;
   const fail = (): never => { throw new Error('ROLE_CONFIGURATION_SUBJECT_UNPROVEN'); };
   const modules: Record<string, string> = { membershipAuthority: 'MembershipAuthority', taskManager: 'TaskManagerNew',

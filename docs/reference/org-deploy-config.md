@@ -45,6 +45,7 @@ a documented default.
     }
   ],
   "autoUpgrade": true,
+  "passkeyEnabled": true,
   "hybridVoting": {
     "thresholdPct": 51,
     "classes": [
@@ -176,10 +177,11 @@ a documented default.
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `orgName` | string | **yes** | — | Display name. Also derives the on-chain `orgId` = `keccak256(name.toLowerCase().replace(/\s+/g,'-'))`. |
-| `deployerUsername` | string | no | normalized `orgName` | Username registered for the deployer during deploy (EIP-712 signed, not a separate tx). |
+| `deployerUsername` | string | no | existing founder username, otherwise normalized `orgName` | Existing exact name is reused without a registration signature; explicit conflicting or taken names fail preflight. Fresh target-chain registration accepts 1–64 ASCII letters/digits/underscore/hyphen and is EIP-712 signed inside deployment, not a separate tx. |
 | `description` | string | no | `""` | Org description; pinned to IPFS as part of the metadata blob. |
 | `links` | `{name,url}[]` | no | `[]` | Social/website links; each gets an `index` and is pinned with the metadata. |
 | `autoUpgrade` | boolean | no | `true` | If true, org module proxies follow the protocol's `SwitchableBeacon` and pick up new implementations automatically. If false, beacons are pinned to the deploy-time implementation. See `pop org status` for the live per-module view. |
+| `passkeyEnabled` | boolean | no | `true` | Set explicitly to `false` for ordinary EOA-only genesis; omission preserves existing passkey support. Other types are rejected. |
 
 ## `hybridVoting` — N-class hybrid voting
 
@@ -359,10 +361,39 @@ verified against `src/abi/OrgDeployerNew.json` + contracts `OrgDeployer.sol`):
 `hybridQuorum`, `ddQuorum`, `tokenName`, `tokenSymbol`.
 
 Most of these are derived by the CLI (IDs, hashes, the registration signature,
-the passkey/bootstrap defaults); the config file above supplies the rest.
+the bootstrap and optional passkey defaults); the config file above supplies the rest.
 
 ## Related
 
 - [getting-started/deploy-an-org.md](../getting-started/deploy-an-org.md) — deployment walkthrough.
 - [guides/org-admin.md](../guides/org-admin.md) — running the org after deploy (metadata, upgrades, audits).
 - [reference/errors-and-exit-codes.md](errors-and-exit-codes.md) — what a failed deploy reports.
+
+## Optional ParticipationToken issuance limits (candidate POP #194)
+
+`issuanceLimits` accepts exact raw decimal strings, not human PT amounts:
+
+```json doc-test=skip
+{
+  "issuanceLimits": {
+    "epochCapRaw": "100000000000000000000",
+    "delegatedAwardCapRaw": "10000000000000000000",
+    "creatorRewardCapRaw": "0"
+  }
+}
+```
+
+The creator reward cap fits uint128; other limits fit uint256. The creator cap
+must not exceed the delegated cap, which must not exceed the epoch cap. A
+nonzero creator cap requires the EducationHub. Bootstrap task payouts may
+not exceed the delegated award limit. These are PT governance policy fields,
+not a compute billing system.
+
+This opt-in selects `deployFullOrgWithIssuanceLimits`, including an explicit
+disabled ZkEmail tuple if email wasn't requested. It is absent on legacy
+deployer v21, even though VERSION still reports 2.0.0. The CLI checks the
+implementation and simulates the opt-in deployment before pinning or signing.
+Static deployments likewise simulate compatibility first; in particular
+OrgRegistry v2 rejects static bootstrap. A failed capability check does not
+switch deployment mode. Ordinary unsigned previews do not claim live
+compatibility. See the [Argus II operator checklist](../guides/argus-ii-cli.md).

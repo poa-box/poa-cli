@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "kind": "inference-cost-comparison",
+  "inputEvidence": "synthetic-assumption",
+  "currency": "USD",
+  "batches": [
+    {"id":"routine","requests":1000,"inputTokensPerRequest":1500,"outputTokensPerRequest":500},
+    {"id":"review","requests":100,"inputTokensPerRequest":4000,"outputTokensPerRequest":1000}
+  ],
+  "quotes": [
+    {"id":"quote-a","inputMicrosPerMillionTokens":"200000","outputMicrosPerMillionTokens":"800000","perRequestMicros":"10","fixedWorkloadMicros":"100000","maxInputTokensPerRequest":10000,"maxOutputTokensPerRequest":2000},
+    {"id":"quote-b","inputMicrosPerMillionTokens":"100000","outputMicrosPerMillionTokens":"1200000","perRequestMicros":"0","fixedWorkloadMicros":"0","maxInputTokensPerRequest":10000,"maxOutputTokensPerRequest":2000},
+    {"id":"small-context","inputMicrosPerMillionTokens":"50000","outputMicrosPerMillionTokens":"100000","perRequestMicros":"0","fixedWorkloadMicros":"0","maxInputTokensPerRequest":2000,"maxOutputTokensPerRequest":2000}
+  ],
+  "ceilingMicros":"950000"
+}

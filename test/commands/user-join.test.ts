@@ -215,7 +215,7 @@ describe('pop user join — register+join matrix', () => {
       explorerUrl: 'https://explorer/tx/0xabc',
     }));
     expect(mocks.recordIdempotentResult).toHaveBeenCalledWith(
-      ORG_ID, 'user.join', 'idem-key',
+      ORG_ID, 'user.join', JSON.stringify([11155111, WALLET.toLowerCase(), 'idem-key']),
       expect.objectContaining({ username: 'argus', txHash: '0xabc' }),
       900,
     );
@@ -254,7 +254,7 @@ describe('pop user join — register+join matrix', () => {
     );
 
     expect(mocks.recordIdempotentResult).toHaveBeenCalledWith(
-      ORG_ID, 'user.join', 'idem-key',
+      ORG_ID, 'user.join', JSON.stringify([11155111, WALLET.toLowerCase(), 'idem-key']),
       expect.objectContaining({ username: 'newbie' }),
       900,
     );

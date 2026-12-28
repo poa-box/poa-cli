@@ -3,8 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+  # Validate stacked draft PRs against their actual base too. Only push to
+  # main triggers this workflow outside a pull request.
   pull_request:
-    branches: [main]
 
 jobs:
   build-and-test:
@@ -81,6 +82,9 @@ jobs:
       - name: Test (vitest)
         run: yarn test
 
+      - name: Argus II setup — native Node tests
+        run: node --test examples/argus2/*.node.cjs examples/argus2/*.node.mjs
+
       - name: Docs (generated reference + link check)
         run: yarn docs:check
 
@@ -95,6 +99,9 @@ jobs:
 
       - name: Agent package — test
         run: yarn --cwd packages/agent test
+
+      - name: Argus II runtime — native Node tests
+        run: yarn --cwd packages/agent test:argus2
 
       - name: Guard — agent build must not emit into src/
         run: |

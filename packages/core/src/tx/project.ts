@@ -13,7 +13,8 @@ import { requireRawUint, type RawUintInput } from '../amounts';
 import { metadataPointerToBytes32 } from '../encoding/cid';
 import type { TxIntent } from './intent';
 import { buildGovernanceProposal, encodeExecutorCall, type ExecutionCall } from './governance';
-import { getAbi } from '../contracts';
+import { createReadContract, getAbi } from '../contracts';
+import { getImplementation } from '../version';
 import { stringToBytes, ipfsCidToBytes32 } from '../encoding';
 import { pinJson } from '../ipfs';
 import { CliError } from '../errors';
@@ -138,6 +139,9 @@ export function buildCreateProjectCall(a: CreateProjectArgs): ExecutionCall {
 export interface ProposeProjectArgs {
   hybridVotingAddress: string;
   taskManagerAddress: string;
+  /** For Executor v7+: commit the exact expected createProject return value. */
+  executorAddress?: string;
+  expectedProjectId?: string;
   /** Project name (used for the struct AND the proposal title/option names). */
   name: string;
   /** CIDv0 or bytes32 of the pinned project `{description}` doc; omit ⇒ HashZero. */
@@ -162,7 +166,7 @@ export interface ProposeProjectArgs {
  * duration, 2, [[createProject call], []], []). Explicit address managers remain supported; authority TM_PERMS replaces the retired role-mask arrays.
  */
 export function buildProposeProject(a: ProposeProjectArgs): TxIntent {
-  const call = buildCreateProjectCall({
+  let call = buildCreateProjectCall({
     taskManagerAddress: a.taskManagerAddress,
     name: a.name,
     metadataHash: a.metadataHash,
@@ -175,6 +179,13 @@ export function buildProposeProject(a: ProposeProjectArgs): TxIntent {
     bountyTokens: [],
     bountyCaps: [],
   });
+  if ((a.executorAddress === undefined) !== (a.expectedProjectId === undefined)) throw new Error('Checked project proposal needs both executorAddress and expectedProjectId');
+  if (a.executorAddress !== undefined) {
+    const id = requireRawUint(a.expectedProjectId!, 48);
+    if (!ethers.utils.isAddress(a.executorAddress) || a.executorAddress.toLowerCase() === ethers.constants.AddressZero) throw new Error('Executor must be nonzero');
+    const expectedReturn = ethers.utils.hexZeroPad(ethers.BigNumber.from(id).toHexString(), 32);
+    call = encodeExecutorCall('Executor', a.executorAddress, 'checkedCall', [call.target, call.calldata, ethers.utils.keccak256(expectedReturn)]);
+  }
   return buildGovernanceProposal({
     votingAddress: a.hybridVotingAddress,
     votingAbiName: 'HybridVotingNew',
@@ -190,8 +201,51 @@ export function buildProposeProject(a: ProposeProjectArgs): TxIntent {
     orgId: a.orgId,
     domain: 'project',
     action: 'propose',
-    summary: { name: a.name, cap: a.cap ? String(a.cap) : 'unlimited' },
+    summary: { name: a.name, cap: a.cap ? String(a.cap) : 'unlimited', ...(a.expectedProjectId !== undefined ? { expectedProjectId: a.expectedProjectId, checkedReturn: true } : {}) },
   });
+}
+
+/** Resolve a project proposal against the actual governor, TaskManager and
+ * Executor. All calls are read-only, including the simulated createProject.
+ * An intervening successful project creation can invalidate the expected ID;
+ * the committed checkedCall then fails atomically instead of creating a
+ * different project. The returned ID is exact, never a subgraph last-ID guess.
+ */
+export async function resolveCheckedProjectId(
+  provider: ethers.providers.Provider, executorAddress: string,
+  a: ProposeProjectArgs,
+): Promise<string | undefined> {
+  const indexedExecutor = ethers.utils.getAddress(executorAddress);
+  const [governorExecutor, taskExecutorRaw, implementation] = await Promise.all([
+    createReadContract(a.hybridVotingAddress, 'HybridVotingNew', provider).executor(),
+    createReadContract(a.taskManagerAddress, 'TaskManagerNew', provider).getLensData(4, '0x'),
+    getImplementation(provider, executorAddress),
+  ]);
+  const [taskExecutor] = ethers.utils.defaultAbiCoder.decode(['address'], taskExecutorRaw);
+  if (ethers.utils.getAddress(governorExecutor) !== indexedExecutor || ethers.utils.getAddress(taskExecutor) !== indexedExecutor) {
+    throw new CliError('Indexed Executor differs from current governor or TaskManager. Refresh the org snapshot.', EXIT.PRECONDITION);
+  }
+  const code = await provider.getCode(implementation);
+  const checkedIface = new ethers.utils.Interface(getAbi('Executor'));
+  if (!code || code === '0x') throw new CliError('Executor implementation unavailable', EXIT.PRECONDITION);
+  const checked = code.toLowerCase().includes(checkedIface.getSighash('checkedCall').slice(2).toLowerCase());
+  if (!checked) {
+    if (a.expectedProjectId !== undefined) throw new CliError('Selected Executor lacks checkedCall; cannot commit the expected project ID.', EXIT.PRECONDITION);
+    return undefined;
+  }
+  const preview = buildProposeProject({ ...a, executorAddress: undefined, expectedProjectId: undefined });
+  const raw = (preview.args[4] as any)[0][0];
+  const returned = await provider.call({ from: executorAddress, to: a.taskManagerAddress, data: raw[2], value: raw[1] });
+  const [projectId] = new ethers.utils.Interface(getAbi('TaskManagerNew')).decodeFunctionResult('createProject', returned);
+  const expectedProjectId = ethers.BigNumber.from(projectId).toString();
+  if (a.expectedProjectId !== undefined && (!/^\d+$/.test(a.expectedProjectId) || !ethers.BigNumber.from(a.expectedProjectId).eq(expectedProjectId))) {
+    throw new CliError('Expected project ID does not match the current simulation; recheck current project history.', EXIT.PRECONDITION);
+  }
+  const checkedPreview = buildProposeProject({ ...a, executorAddress, expectedProjectId });
+  const action = (checkedPreview.args[4] as any)[0][0];
+  const checkedReturn = await provider.call({ from: executorAddress, to: executorAddress, data: action[2], value: action[1] });
+  if (checkedReturn !== '0x') throw new CliError('Checked project return simulation failed; no proposal published.', EXIT.PRECONDITION);
+  return expectedProjectId;
 }
 
 // ─────────────────────────── Level 2: resolved builders ───────────────────────────
@@ -278,6 +332,7 @@ export interface ProposeProjectParams {
   managers?: string[];
   /** Vote duration in minutes (CLI default 1440 = 24h). */
   duration?: number;
+  expectedProjectId?: string;
   createHats?: Array<string | number>;
   claimHats?: Array<string | number>;
   reviewHats?: Array<string | number>;
@@ -299,6 +354,10 @@ export async function proposeProjectIntent(ctx: PopContext, p: ProposeProjectPar
     throw new CliError('No HybridVoting found for this org', EXIT.PRECONDITION, 'This org cannot run governance proposals.');
   }
   const duration = p.duration ?? 1440;
+  const expectedProjectId = ctx.provider ? await resolveCheckedProjectId(ctx.provider, requireModule(modules, 'executorAddress'), {
+    ...p, taskManagerAddress, hybridVotingAddress, durationMinutes: duration,
+    metadataHash: ethers.constants.HashZero, descriptionHash: ethers.constants.HashZero,
+  }) : p.expectedProjectId;
 
   // Pin project metadata to IPFS (only when a description was given).
   let metaCid: string | undefined;
@@ -317,6 +376,8 @@ export async function proposeProjectIntent(ctx: PopContext, p: ProposeProjectPar
   const intent = buildProposeProject({
     hybridVotingAddress,
     taskManagerAddress,
+    executorAddress: expectedProjectId === undefined ? undefined : requireModule(modules, 'executorAddress'),
+    expectedProjectId,
     name: p.name,
     metadataHash: metaCid,
     cap: p.cap,
@@ -330,6 +391,8 @@ export async function proposeProjectIntent(ctx: PopContext, p: ProposeProjectPar
     orgId: modules.orgId,
   });
   intent.meta.ipfs = { cid: proposalCid, metadata: proposalMeta };
+  if (!ctx.provider) intent.meta.summary = { ...intent.meta.summary, executorCapabilityVerified: false,
+    warning: 'Offline builder: verify live Executor capability and use an exact checkedCall for v7 before broadcast.' };
   return intent;
 }
 

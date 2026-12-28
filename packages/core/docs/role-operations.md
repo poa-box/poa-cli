@@ -16,7 +16,13 @@ for machine-readable imports, states, units and side effects.
    explicit `mode: 'create'`. Pass the full desired configuration. Review reads
    and may fetch a selected current allowlist, but never publishes or sends.
    Display `currentEffects`, `deferredEffects`, `consequences` and document digests.
-   Staged creation never predicts a subject ID or scans allocation/proposal history.
+   Staged creation never guesses a subject ID from indexed sequence/history.
+   Live creation review requires read-only `getCode` and `getStorageAt` on the
+   RPC adapter in addition to `call` and the provenance readers. On compatible
+   Executors, exact simulated creation returns are committed to a checked
+   outer call; an intervening allocation reverts instead of allocating an
+   unexpected subject. Prepare re-simulates the final metadata pointer.
+   Legacy Executors without the selector retain their previous raw encoding.
 3. After visible approval call `prepareRoleOperation`. Its trusted publisher gets
    `{ key, json, digest }`: digest is keccak256 of those exact UTF-8 bytes. It must
    record successful/uncertain publication before returning or throwing, return a
@@ -34,6 +40,9 @@ for machine-readable imports, states, units and side effects.
    Only `creation.state: 'created'` with `next: 'review-configuration'` permits
    `mode: 'existing'`, the proven actual `subjectId`, and that `continuation`.
    Same names/counters/saved IDs do not prove which subject was created.
+   Retain the complete outer `creationCall` (including checked Executor
+   wrapper), not only its nested raw authority calldata. Continuation verifies
+   that the created subject ID hashes to the committed return.
 7. Review and prepare configuration separately. Save its own transaction/batch
    reference and operation identity. Read status with both references until the
    separate configuration outcome is proven. Pending/unknown means wait; failed

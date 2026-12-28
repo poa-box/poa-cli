@@ -143,3 +143,39 @@ observations and never establish current available funds. Agent EIP-7702 delegat
 currently supports Gnosis and explicitly refuses other chains. Setup uses canonical
 hashed subject budget keys and exact amounts; unsupported chains are never silently
 redirected to Gnosis.
+
+### Executor v7 typed creation and finalization
+
+Live role/group creation now resolves the authority and governor's actual
+Executor and inspects its implementation at the planning block. An older
+Executor without `checkedCall` retains its prior raw creation calldata. For
+Executor v7, whose ordinary calls accept only empty or canonical true returns,
+the planner simulates the exact createRole/createGroup from the bound Executor
+and commits the returned native subject ID in a typed `checkedCall`. This is
+read-only; no new role exists until a successful binding ballot executes.
+If another allocation intervenes, the committed checked call fails atomically,
+rather than silently creating/configuring the wrong subject. Review a new
+proposal; never blindly replay stale calldata.
+
+Save the full `creationCall` from the plan/proposal output, including its outer
+Executor target and wrapper calldata. For CLI continuation, pass that exact
+`creationCall.calldata` to `--creation-calldata`. Do not pass only the nested
+authority calldata: continuation must prove the same outer batch, successful
+execution event, and actual indexed subject whose ID matches the return hash.
+
+`announceWinner` can catch inner execution failures while the outer
+transaction succeeds. This also means gas estimation can estimate only the
+failure branch. In the disposable POP #194 Anvil fixture, a checked group
+proposal estimated 339,083 gas; the successful full execution used 485,842 gas.
+A 120% buffer failed, while a separately reviewed 3,000,000 gas cap succeeded.
+These are fixture measurements, not a live network gas quote.
+
+`pop vote execute --proposal <id> --gas-limit 3000000 --dry-run` displays the
+explicit direct EOA cap; `pop vote announce --type hybrid` also accepts the
+option. The cap must be an integer from 50,000 to 8,000,000 and disables
+sponsorship for that explicit announcement. Use an independently reviewed cap
+only after understanding the current proposal and available funds. Omitting
+the flag retains the existing gas and sponsorship behavior. A cap bounds gas
+units, not gas price, and does not guarantee execution. Verify the canonical
+`ProposalExecuted`, underlying state and exact continuation; a
+`ProposalExecutionFailed` must not be retried automatically.

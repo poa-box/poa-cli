@@ -22,7 +22,7 @@ import { getWriteContext, confirmWrite, finishWrite, withIdempotency } from '../
 import { CliError } from '../../lib/errors';
 import { EXIT } from '../../lib/exit-codes';
 import * as output from '../../lib/output';
-import { resolveProposalId, announceWinnerProbe, parseAnnounceReceipt } from './helpers';
+import { resolveProposalId, announceWinnerProbe, parseAnnounceReceipt, reviewedAnnouncementGasLimit } from './helpers';
 import { parseProposalReceiptOutcome } from '@poa-box/core/tx/vote';
 
 interface AnnounceArgs {
@@ -36,6 +36,7 @@ interface AnnounceArgs {
   'dry-run'?: boolean;
   yes?: boolean;
   preflight?: boolean;
+  'gas-limit'?: number;
   'idempotency-key'?: string;
   'no-idempotency'?: boolean;
 }
@@ -45,6 +46,7 @@ export const announceHandler = {
     .option('type', { type: 'string', demandOption: true, choices: ['hybrid', 'dd'], describe: 'Voting type' })
     .option('proposal', { type: 'string', demandOption: true, describe: 'Proposal ID (number) or fuzzy title query' })
     .option('force', { type: 'boolean', default: false, describe: 'Skip pre-flight check and announce anyway' })
+    .option('gas-limit', { type: 'number', describe: 'Reviewed direct EOA gas cap (50000–8000000); disables sponsorship for this announcement' })
     .option('idempotency-key', { type: 'string', describe: 'Task #375 (HB#217) idempotency cache.' })
     .option('no-idempotency', { type: 'boolean', default: false, describe: 'Bypass the idempotency cache.' })
     .example('pop vote announce --type hybrid --proposal 12 --yes', 'Announce proposal #12 non-interactively (destructive — --yes required)'),
@@ -54,6 +56,7 @@ export const announceHandler = {
     spin.start();
 
     try {
+      const gasLimit = reviewedAnnouncementGasLimit(argv.gasLimit);
       const ctx = await getWriteContext(argv);
 
       const isHybrid = argv.type === 'hybrid';
@@ -70,7 +73,7 @@ export const announceHandler = {
       const abiName = isHybrid ? 'HybridVotingNew' : 'DirectDemocracyVotingNew';
       const contract = createWriteContract(contractAddr, abiName, ctx.signer);
 
-      // Pre-flight: callStatic catches execution failures before burning gas.
+      // Pre-flight catches outer reverts, not execution failures caught internally.
       // --force proceeds anyway; --no-preflight skips the probe entirely.
       if (argv.preflight !== false) {
         spin.text = 'Pre-flight check (callStatic)...';
@@ -104,6 +107,7 @@ export const announceHandler = {
         action: 'announceWinner — finalizes the vote and executes the winning option\'s calls',
         org: argv.org,
         chain: ctx.networkName,
+        ...(gasLimit !== undefined ? { gasLimit, gasTransport: 'explicit direct EOA (not sponsored)' } : {}),
       }, { destructive: true, actionLabel: 'About to announce winner' });
 
       const run = async (): Promise<Record<string, any>> => {
@@ -117,7 +121,7 @@ export const announceHandler = {
           contract,
           'announceWinner',
           [proposalId],
-          { dryRun: argv.dryRun }
+          { dryRun: argv.dryRun, ...(gasLimit !== undefined ? { gasLimit, directOnly: true } : {}) }
         );
         txSpin.stop();
 
@@ -140,7 +144,7 @@ export const announceHandler = {
               receiptOutcome,
               note: 'The proposal was finalized but inner execution reverted. ' +
                 'Gas was burned. Diagnose by inspecting the CallFailed events in the tx, ' +
-                'fix the issue, and create a new proposal. The old one cannot be re-executed.',
+                'reconcile current proposal state and timing. A low estimate can reflect a caught failure; a reviewed --gas-limit may be needed for a direct retry. Do not retry automatically. Retry only if fresh evidence confirms this proposal is executable; otherwise repropose.',
             });
             process.exit(EXIT.TX_FAILED);
           }
@@ -168,7 +172,7 @@ export const announceHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'vote.announce', run);
+        await withIdempotency(argv, ctx.orgId, 'vote.announce', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

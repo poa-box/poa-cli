@@ -116,8 +116,9 @@ export const createHandler = {
 
       // Task #369: idempotency check. Same pattern as pop vote create —
       // see src/lib/idempotency.ts for the TTL + key derivation details.
-      const idempKey = argv.idempotencyKey || argvToIdempotencyString(argv as Record<string, any>);
-      if (!argv.noIdempotency) {
+      const { signer, provider, chainId } = createSigner({ privateKey: argv.privateKey as string, chainId: argv.chain, rpcUrl: argv.rpc as string });
+      const idempKey = JSON.stringify([chainId, signer.address.toLowerCase(), argv.idempotencyKey || argvToIdempotencyString(argv as Record<string, any>)]);
+      if (!argv.noIdempotency && !argv.dryRun) {
         const cached = checkIdempotencyCache(orgId, 'task.create', idempKey);
         if (cached) {
           spin.stop();
@@ -129,7 +130,6 @@ export const createHandler = {
           return;
         }
       }
-      const { signer, provider, chainId } = createSigner({ privateKey: argv.privateKey as string, chainId: argv.chain, rpcUrl: argv.rpc as string });
 
       // Feature-gate: pre-v6 TaskManagers only expose the 7-arg createTask.
       // Detection is a read call, so it runs on --dry-run too (the dry run

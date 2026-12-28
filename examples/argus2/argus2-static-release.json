@@ -1,0 +1,410 @@
+{
+  "chainId": 100,
+  "sourceCommit": "eb8a614b34eee394eef6edef97ede548f22c7dd4",
+  "observedBlock": 50016691,
+  "observedBlockHash": "0xd6de237ca09939376603c2452ffbc757fd27e477e320cf346e18eabbde972712",
+  "manager": "0x794fD39e75140ee1545B1B022E5486B7c863789b",
+  "registry": "0x3744b372abc41589226313F2bB1dB3aCAa22A854",
+  "deployer": "0x1Ad59E785E3aec1c53069f78bEcC24EcFE6a5d1c",
+  "modules": {
+    "Executor": {
+      "root": "0xaE42971167913f5b1a2cc58aFaF38ed312bad010",
+      "current": "0x33ec984e242da3327c2f066f459f332b3bb9aa59",
+      "currentHash": "0x16753e8ab9a19909fa3d330ee12f40490497b08575eff81f7ce058aa6578f394",
+      "candidate": "0x33ec984e242da3327c2f066f459f332b3bb9aa59",
+      "candidateHash": "0x16753e8ab9a19909fa3d330ee12f40490497b08575eff81f7ce058aa6578f394",
+      "candidateVersion": "v7",
+      "localBeaconRuntimeHash": "0xf17be69f66c44c9002013b2b8c84cbd7c60b7fdcc210cbfa4be6f2d2c1006e01"
+    },
+    "HybridVoting": {
+      "root": "0x4E78755C3478631488be4feF422F6663c6A7d793",
+      "current": "0x0775a959ae12df7f3afce15eba7562165f13a695",
+      "currentHash": "0x53c46115e66868280e67e2236b0ff579629f68c7c93738f4c0dceeddf8654e6d",
+      "candidate": "0x0775a959ae12df7f3afce15eba7562165f13a695",
+      "candidateHash": "0x53c46115e66868280e67e2236b0ff579629f68c7c93738f4c0dceeddf8654e6d",
+      "candidateVersion": "v15",
+      "localBeaconRuntimeHash": "0xf17be69f66c44c9002013b2b8c84cbd7c60b7fdcc210cbfa4be6f2d2c1006e01"
+    },
+    "DirectDemocracyVoting": {
+      "root": "0x283044D9da250a9A29DB49258212fBF604B0d6d8",
+      "current": "0x16736305afdd5ba953d91e7ffc0327b9e301084d",
+      "currentHash": "0xd6d3a69dbdd8052b88a990cabf28b64af4519e87b0a4b3865a86cc34e81bef56",
+      "candidate": "0x16736305afdd5ba953d91e7ffc0327b9e301084d",
+      "candidateHash": "0xd6d3a69dbdd8052b88a990cabf28b64af4519e87b0a4b3865a86cc34e81bef56",
+      "candidateVersion": "v15",
+      "localBeaconRuntimeHash": "0xf17be69f66c44c9002013b2b8c84cbd7c60b7fdcc210cbfa4be6f2d2c1006e01"
+    },
+    "MembershipAuthority": {
+      "root": "0x8343D3200063fA8fF3d642c6B6d12DED37FcFD29",
+      "current": "0xc6bf64c0261a114b7790d05dea7966ca7a229e30",
+      "currentHash": "0xf3193223f4af26f0d1fca593d63ef436c1ceacca872c1428dfbbc539139dd493",
+      "candidate": "0xc6bf64c0261a114b7790d05dea7966ca7a229e30",
+      "candidateHash": "0xf3193223f4af26f0d1fca593d63ef436c1ceacca872c1428dfbbc539139dd493",
+      "candidateVersion": "v2",
+      "localBeaconRuntimeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68"
+    },
+    "ParticipationToken": {
+      "root": "0x0440876846D301D8F3Fa369a181ca3218A334899",
+      "current": "0x2296b680a447fd84452199117d32cda09245ef6f",
+      "currentHash": "0x2b891d3ef163d0e2f74557bf5dc14ed4ef06b314d2ee78e7cafb638824466212",
+      "candidate": "0x2296b680a447fd84452199117d32cda09245ef6f",
+      "candidateHash": "0x2b891d3ef163d0e2f74557bf5dc14ed4ef06b314d2ee78e7cafb638824466212",
+      "candidateVersion": "v10",
+      "localBeaconRuntimeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68"
+    },
+    "TaskManager": {
+      "root": "0x8428e302052340F7Dd58151B7Af5F3a64c3C3b5B",
+      "current": "0xe697abe5e25d576d9a325c82f5d68b0f0b6cd259",
+      "currentHash": "0xaf9400693c97a0945f3550221d9536d1d6238528e9b8b0a7d4c14fe1163f77c1",
+      "candidate": "0xe697abe5e25d576d9a325c82f5d68b0f0b6cd259",
+      "candidateHash": "0xaf9400693c97a0945f3550221d9536d1d6238528e9b8b0a7d4c14fe1163f77c1",
+      "candidateVersion": "v10",
+      "localBeaconRuntimeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68"
+    },
+    "QuickJoin": {
+      "root": "0x0a164962bdc5a05457ce646abe4521dc08e48a9b",
+      "current": "0xec622521734c2f4f04a90c52e2f80833a619cf28",
+      "currentHash": "0xafaef42ead9044655df033e20ae5c2f40c0b20f5b389c4d54442ef24e10c5820",
+      "candidate": "0xec622521734c2f4f04a90c52e2f80833a619cf28",
+      "candidateHash": "0xafaef42ead9044655df033e20ae5c2f40c0b20f5b389c4d54442ef24e10c5820",
+      "candidateVersion": "v10",
+      "localBeaconRuntimeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68"
+    },
+    "PaymentManager": {
+      "root": "0x720Da342dDB2cEE0dC288599dD3eAa76BD1D309B",
+      "current": "0xc0587d160263e9020b8a955b0cd109e1f5bf8325",
+      "currentHash": "0x4d1ef6561a53a463003754d5a23f4a4a4dcf444653823e20847f8036a3ecb862",
+      "candidate": "0xc0587d160263e9020b8a955b0cd109e1f5bf8325",
+      "candidateHash": "0x4d1ef6561a53a463003754d5a23f4a4a4dcf444653823e20847f8036a3ecb862",
+      "candidateVersion": "v5",
+      "localBeaconRuntimeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68"
+    }
+  },
+  "sharedDependencies": {
+    "OrgRegistry": {
+      "root": "0x76402cE426b53F28467Aa67Dc4cE5bC2785cCFFE",
+      "implementation": "0x1a723e036e9c57c7f9107afc9da31ab9ab193373",
+      "runtimeHash": "0xbc3bf912f22926678f16191729c94bb72a2236c03f54910ee4e32e42d4a0b8ea",
+      "proxy": "0x3744b372abc41589226313F2bB1dB3aCAa22A854"
+    },
+    "OrgDeployer": {
+      "root": "0x2f48EB6Ed3D6C37bF8858c39a32262867ba67293",
+      "implementation": "0x930dba7efc91418397cf572036bb6584b824fe0b",
+      "runtimeHash": "0x370ad15a67b19c7ada0a8e32dc822d09ef00e0a0542405b46ad30120d7e953b7",
+      "proxy": "0x1Ad59E785E3aec1c53069f78bEcC24EcFE6a5d1c"
+    },
+    "UniversalAccountRegistry": {
+      "root": "0x4f2a9d4cB62BEfBA35dAC2D3dE32c55413C65BB6",
+      "implementation": "0x9e071bf4830139450f8f3e5a8fd67e963348aa83",
+      "runtimeHash": "0x8cb18e66d1372a210a0729e26019ce01b38786c3bd6e8a702bef7c737cbfddb4",
+      "proxy": "0x55F72CEB09cBC1fAAED734b6505b99b0a1DFA1cA"
+    },
+    "PaymasterHub": {
+      "root": "0xC5dD8e7aA3BC7A9c7e259b70FD4936dBE65209c9",
+      "implementation": "0x376cde78f7dde4ca111355f73e04a6b59974951a",
+      "runtimeHash": "0x1b7f88fbdd746fbc09054ffa2ac10304ba73b43ce0001e3f61243d42aa2b9f98",
+      "proxy": "0xdEf1038C297493c0b5f82F0CDB49e929B53B4108"
+    }
+  },
+  "factoryPointers": [
+    {
+      "name": "GovernanceFactory",
+      "address": "0x73abf3b0f40ddedfec79a615f9f0b4e273b4362b",
+      "runtimeHash": "0x60199790b3b10cbffb914c715ff115eeb09e0ecdff17ffb36de5dfd45d41ef80"
+    },
+    {
+      "name": "AccessFactory",
+      "address": "0xF8444000Df1D7F2d22a17cA6B569449067689Cc1",
+      "runtimeHash": "0x23380689854d53b1e4f2e4c15c46afdb9673f4ff7c4b4681825919165046a117"
+    },
+    {
+      "name": "ModulesFactory",
+      "address": "0x00D15641a66a1AE1adA3492F3C8a7b2367B83077",
+      "runtimeHash": "0xbb1cb63d1cbd91b68fd0a220796ce9c33bfc818a0fd87ccec1d9338e4776be12"
+    }
+  ],
+  "localBeaconRuntimeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68",
+  "forbiddenSharedAddresses": [
+    "0x004888eef58d5b30d37696676e3dcf6b2ae51440",
+    "0x00d15641a66a1ae1ada3492f3c8a7b2367b83077",
+    "0x0440876846d301d8f3fa369a181ca3218a334899",
+    "0x0775a959ae12df7f3afce15eba7562165f13a695",
+    "0x0a164962bdc5a05457ce646abe4521dc08e48a9b",
+    "0x0e16fce45ef776326e5bb3d2103d786540874fd6",
+    "0x0ee150105a3b124df40aab116ddab53c57567ff5",
+    "0x16736305afdd5ba953d91e7ffc0327b9e301084d",
+    "0x18b6f041488d95cd7a6ad34bba779fba9c458711",
+    "0x18d80721759d6df388e98c409d6923e2566b8837",
+    "0x1a3e02e66482f2bbbc8a598f6781841fe9d4351d",
+    "0x1a723e036e9c57c7f9107afc9da31ab9ab193373",
+    "0x1ad59e785e3aec1c53069f78becc24ecfe6a5d1c",
+    "0x1db2a05a5e019300cd0dcba91185c488e3c01b4d",
+    "0x2296b680a447fd84452199117d32cda09245ef6f",
+    "0x22fd8a81900329e4241daf8e6c1d85138bb04220",
+    "0x24cbd81e5306b8a4feb8fb0426468073a97bd1dc",
+    "0x283044d9da250a9a29db49258212fbf604b0d6d8",
+    "0x2aed32b1f3d297669ab547beafdc58f67fa0de8c",
+    "0x2b451b8a25366350abe1aa0920cf785df5d95c4e",
+    "0x2c3836eeb750ae997df77f91fb9930fdab649717",
+    "0x2f48eb6ed3d6c37bf8858c39a32262867ba67293",
+    "0x31f216cbc54da5d8d60796b83e9b569a52c27b89",
+    "0x33ec984e242da3327c2f066f459f332b3bb9aa59",
+    "0x3744b372abc41589226313f2bb1db3acaa22a854",
+    "0x376cde78f7dde4ca111355f73e04a6b59974951a",
+    "0x3b9329da59ba13be96685d36c5c56e2e78af5c1e",
+    "0x4ad70029a9247d369a5bea92f90840b9ee58ed06",
+    "0x4e78755c3478631488be4fef422f6663c6a7d793",
+    "0x4efec2ba2088cbbdaee50021d2b3e55b1c59c00d",
+    "0x4f2a9d4cb62befba35dac2d3de32c55413c65bb6",
+    "0x5126a721d043fa3cd86008137ee2ccd20d3cedfb",
+    "0x559477e985a1f111b21b38a726c1e3ae7a169e93",
+    "0x55f72ceb09cbc1faaed734b6505b99b0a1dfa1ca",
+    "0x5ab541aae2653f448a08177ab64383c312e8a8fb",
+    "0x5cb3a8e394e46d3813e568a94d48668c62b83558",
+    "0x5e326a325a3e2c2874b80edd586416ce8e0b4845",
+    "0x6e246fb5393f066467db8095e9b7a3813d456246",
+    "0x706588cbeffecd0aa322a1c231e6ff083cca7b31",
+    "0x71446f3852ca9e92b794c71c86cc4d105cf082f2",
+    "0x71b6d7cd3872bba8bbebc3e278f40d5b15f8cc07",
+    "0x720da342ddb2cee0dc288599dd3eaa76bd1d309b",
+    "0x72801b91531d7d3812f0a2112b0fd68c00c5a1b4",
+    "0x72b453a3a8bc71dc1ebc558014c08b6485824267",
+    "0x72c16812ae2a6819f4d0d9e432a3818712fa5c63",
+    "0x7351cb3a763287fa374e5045237be3b46d5a760f",
+    "0x73abf3b0f40ddedfec79a615f9f0b4e273b4362b",
+    "0x76402ce426b53f28467aa67dc4ce5bc2785ccffe",
+    "0x7761f77670499177f3becaed1c3bd911d0337275",
+    "0x77b6ab073152bd4e21f9c2067a732bfb2c2c1262",
+    "0x794fd39e75140ee1545b1b022e5486b7c863789b",
+    "0x808c9f60415cf6c4740f876362b3393a7917fd50",
+    "0x8343d3200063fa8ff3d642c6b6d12ded37fcfd29",
+    "0x8428e302052340f7dd58151b7af5f3a64c3c3b5b",
+    "0x87e52d9509f03df5bd2aa7b84d0dd9cab86e20b2",
+    "0x930dba7efc91418397cf572036bb6584b824fe0b",
+    "0x986bc3c36eba0a049fefe73fa1c252180e17eb2d",
+    "0x9e071bf4830139450f8f3e5a8fd67e963348aa83",
+    "0xa56fd9205c3ece568b8ce4b04d8ebb129e2186e5",
+    "0xae42971167913f5b1a2cc58afaf38ed312bad010",
+    "0xb020e464ca602df6b80fa12d7e68365acd571649",
+    "0xb138504a06d1ed636ea2c485a7f055ce79f9d37e",
+    "0xb48b2df2a5d93eef3900a8f4208d4980f0dce2e5",
+    "0xc0137f27de9e16875dc309f512d61169e46bde6f",
+    "0xc0587d160263e9020b8a955b0cd109e1f5bf8325",
+    "0xc16fcdfd434e333a6c53d7212531c5bd55e5ad52",
+    "0xc5dd8e7aa3bc7a9c7e259b70fd4936dbe65209c9",
+    "0xc6bf64c0261a114b7790d05dea7966ca7a229e30",
+    "0xdef1038c297493c0b5f82f0cdb49e929b53b4108",
+    "0xe1b82cc9585b50bbc75c8c3d7dc7cb3f8f33d158",
+    "0xe3cfb9409bdb120bb662c9df23c75fd2d6e9c460",
+    "0xe697abe5e25d576d9a325c82f5d68b0f0b6cd259",
+    "0xec622521734c2f4f04a90c52e2f80833a619cf28",
+    "0xf281151f969265a01754f136813160856408037d",
+    "0xf8444000df1d7f2d22a17ca6b569449067689cc1"
+  ],
+  "normalizedLocalProxyRuntimeHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05",
+  "paymasterHub": {
+    "root": "0xC5dD8e7aA3BC7A9c7e259b70FD4936dBE65209c9",
+    "implementation": "0x376cde78f7dde4ca111355f73e04a6b59974951a",
+    "runtimeHash": "0x1b7f88fbdd746fbc09054ffa2ac10304ba73b43ce0001e3f61243d42aa2b9f98",
+    "proxy": "0xdEf1038C297493c0b5f82F0CDB49e929B53B4108"
+  },
+  "accountRegistry": "0x55F72CEB09cBC1fAAED734b6505b99b0a1DFA1cA",
+  "deploymentTarget": "release-static",
+  "implementationRegistry": "0x72c16812ae2a6819f4d0d9e432a3818712fa5c63",
+  "activeRoots": {
+    "Executor": {
+      "root": "0xaE42971167913f5b1a2cc58aFaF38ed312bad010",
+      "implementation": "0x33ec984e242da3327c2f066f459f332b3bb9aa59",
+      "runtimeHash": "0x16753e8ab9a19909fa3d330ee12f40490497b08575eff81f7ce058aa6578f394",
+      "version": "v7"
+    },
+    "HybridVoting": {
+      "root": "0x4E78755C3478631488be4feF422F6663c6A7d793",
+      "implementation": "0x0775a959ae12df7f3afce15eba7562165f13a695",
+      "runtimeHash": "0x53c46115e66868280e67e2236b0ff579629f68c7c93738f4c0dceeddf8654e6d",
+      "version": "v15"
+    },
+    "DirectDemocracyVoting": {
+      "root": "0x283044D9da250a9A29DB49258212fBF604B0d6d8",
+      "implementation": "0x16736305afdd5ba953d91e7ffc0327b9e301084d",
+      "runtimeHash": "0xd6d3a69dbdd8052b88a990cabf28b64af4519e87b0a4b3865a86cc34e81bef56",
+      "version": "v15"
+    },
+    "MembershipAuthority": {
+      "root": "0x8343D3200063fA8fF3d642c6B6d12DED37FcFD29",
+      "implementation": "0xc6bf64c0261a114b7790d05dea7966ca7a229e30",
+      "runtimeHash": "0xf3193223f4af26f0d1fca593d63ef436c1ceacca872c1428dfbbc539139dd493",
+      "version": "v2"
+    },
+    "TaskManager": {
+      "root": "0x8428e302052340F7Dd58151B7Af5F3a64c3C3b5B",
+      "implementation": "0xe697abe5e25d576d9a325c82f5d68b0f0b6cd259",
+      "runtimeHash": "0xaf9400693c97a0945f3550221d9536d1d6238528e9b8b0a7d4c14fe1163f77c1",
+      "version": "v10"
+    },
+    "OrgDeployer": {
+      "root": "0x2f48EB6Ed3D6C37bF8858c39a32262867ba67293",
+      "implementation": "0x930dba7efc91418397cf572036bb6584b824fe0b",
+      "runtimeHash": "0x370ad15a67b19c7ada0a8e32dc822d09ef00e0a0542405b46ad30120d7e953b7",
+      "version": "v22"
+    },
+    "OrgRegistry": {
+      "root": "0x76402cE426b53F28467Aa67Dc4cE5bC2785cCFFE",
+      "implementation": "0x1a723e036e9c57c7f9107afc9da31ab9ab193373",
+      "runtimeHash": "0xbc3bf912f22926678f16191729c94bb72a2236c03f54910ee4e32e42d4a0b8ea",
+      "version": "v4"
+    },
+    "ParticipationToken": {
+      "root": "0x0440876846D301D8F3Fa369a181ca3218A334899",
+      "implementation": "0x2296b680a447fd84452199117d32cda09245ef6f",
+      "runtimeHash": "0x2b891d3ef163d0e2f74557bf5dc14ed4ef06b314d2ee78e7cafb638824466212",
+      "version": "v10"
+    },
+    "EducationHub": {
+      "root": "0xB48B2df2a5D93Eef3900A8f4208D4980F0dCe2e5",
+      "implementation": "0x31f216cbc54da5d8d60796b83e9b569a52c27b89",
+      "runtimeHash": "0x7ee76dc70476438f98453e653e00a68311f197bd92f585fbaf2d75e62bccbeb2",
+      "version": "v6"
+    },
+    "PaymentManager": {
+      "root": "0x720Da342dDB2cEE0dC288599dD3eAa76BD1D309B",
+      "implementation": "0xc0587d160263e9020b8a955b0cd109e1f5bf8325",
+      "runtimeHash": "0x4d1ef6561a53a463003754d5a23f4a4a4dcf444653823e20847f8036a3ecb862",
+      "version": "v5"
+    },
+    "PaymasterHub": {
+      "root": "0xC5dD8e7aA3BC7A9c7e259b70FD4936dBE65209c9",
+      "implementation": "0x376cde78f7dde4ca111355f73e04a6b59974951a",
+      "runtimeHash": "0x1b7f88fbdd746fbc09054ffa2ac10304ba73b43ce0001e3f61243d42aa2b9f98",
+      "version": "v22"
+    },
+    "AuthorityRouter": {
+      "root": "0x7761f77670499177F3BEcaed1c3Bd911d0337275",
+      "implementation": "0x5cb3a8e394e46d3813e568a94d48668c62b83558",
+      "runtimeHash": "0x86337825833cfcfb0bfcdf3990eb77ace77d26ce4c8fe8f8197aaafdd755524d",
+      "version": "v2"
+    },
+    "UniversalAccountRegistry": {
+      "root": "0x4f2a9d4cB62BEfBA35dAC2D3dE32c55413C65BB6",
+      "implementation": "0x9e071bf4830139450f8f3e5a8fd67e963348aa83",
+      "runtimeHash": "0x8cb18e66d1372a210a0729e26019ce01b38786c3bd6e8a702bef7c737cbfddb4",
+      "version": "v5"
+    },
+    "QuickJoin": {
+      "root": "0x0a164962bdc5a05457ce646abe4521dc08e48a9b",
+      "implementation": "0xec622521734c2f4f04a90c52e2f80833a619cf28",
+      "runtimeHash": "0xafaef42ead9044655df033e20ae5c2f40c0b20f5b389c4d54442ef24e10c5820",
+      "version": "v10"
+    }
+  },
+  "candidateCode": {
+    "Executor": {
+      "address": "0x33ec984e242da3327c2f066f459f332b3bb9aa59",
+      "runtimeHash": "0x16753e8ab9a19909fa3d330ee12f40490497b08575eff81f7ce058aa6578f394"
+    },
+    "HybridVotingConfig": {
+      "address": "0x72801b91531d7d3812f0a2112b0fd68c00c5a1b4",
+      "runtimeHash": "0x892347d84df4aacac0a16f488a87cd4517c48f48f77d2e2d69a029b8d3e6fce7"
+    },
+    "HybridVotingCore": {
+      "address": "0x77b6ab073152bd4e21f9c2067a732bfb2c2c1262",
+      "runtimeHash": "0xe33b8977e5c5d4d92aacadce981089ab4c7ce68d376426cfa89a4ff9a2a164ce"
+    },
+    "HybridVotingProposals": {
+      "address": "0x706588cbeffecd0aa322a1c231e6ff083cca7b31",
+      "runtimeHash": "0xfac67168b344e307322218ba0e41d513f67af66f2d4f3b5b7dc7ac9d4a314dcc"
+    },
+    "HybridVoting": {
+      "address": "0x0775a959ae12df7f3afce15eba7562165f13a695",
+      "runtimeHash": "0x53c46115e66868280e67e2236b0ff579629f68c7c93738f4c0dceeddf8654e6d"
+    },
+    "DirectDemocracyVoting": {
+      "address": "0x16736305afdd5ba953d91e7ffc0327b9e301084d",
+      "runtimeHash": "0xd6d3a69dbdd8052b88a990cabf28b64af4519e87b0a4b3865a86cc34e81bef56"
+    },
+    "MembershipAuthorityLogic": {
+      "address": "0x2b451b8a25366350abe1aa0920cf785df5d95c4e",
+      "runtimeHash": "0x7b57cdf9a450758a0bcf0c7863f4be07302342170f12919a31ea0e9bb5c23224"
+    },
+    "MembershipAuthoritySeed": {
+      "address": "0xe1b82cc9585b50bbc75c8c3d7dc7cb3f8f33d158",
+      "runtimeHash": "0x0419daa7a69696a282e2a431fb08bbf9a81b5797fe6a5830693fad532bbc5100"
+    },
+    "MembershipAuthority": {
+      "address": "0xc6bf64c0261a114b7790d05dea7966ca7a229e30",
+      "runtimeHash": "0xf3193223f4af26f0d1fca593d63ef436c1ceacca872c1428dfbbc539139dd493"
+    },
+    "TaskManager": {
+      "address": "0xe697abe5e25d576d9a325c82f5d68b0f0b6cd259",
+      "runtimeHash": "0xaf9400693c97a0945f3550221d9536d1d6238528e9b8b0a7d4c14fe1163f77c1"
+    },
+    "OrgDeployer": {
+      "address": "0x930dba7efc91418397cf572036bb6584b824fe0b",
+      "runtimeHash": "0x370ad15a67b19c7ada0a8e32dc822d09ef00e0a0542405b46ad30120d7e953b7"
+    },
+    "OrgRegistry": {
+      "address": "0x1a723e036e9c57c7f9107afc9da31ab9ab193373",
+      "runtimeHash": "0xbc3bf912f22926678f16191729c94bb72a2236c03f54910ee4e32e42d4a0b8ea"
+    },
+    "ParticipationToken": {
+      "address": "0x2296b680a447fd84452199117d32cda09245ef6f",
+      "runtimeHash": "0x2b891d3ef163d0e2f74557bf5dc14ed4ef06b314d2ee78e7cafb638824466212"
+    },
+    "EducationHub": {
+      "address": "0x31f216cbc54da5d8d60796b83e9b569a52c27b89",
+      "runtimeHash": "0x7ee76dc70476438f98453e653e00a68311f197bd92f585fbaf2d75e62bccbeb2"
+    },
+    "PaymentManager": {
+      "address": "0xc0587d160263e9020b8a955b0cd109e1f5bf8325",
+      "runtimeHash": "0x4d1ef6561a53a463003754d5a23f4a4a4dcf444653823e20847f8036a3ecb862"
+    },
+    "PaymasterAdminLib": {
+      "address": "0x22fd8a81900329e4241daf8e6c1d85138bb04220",
+      "runtimeHash": "0x763931e2efbd76d72b5ec6751814b77608f9d9504637da58ee4c7ff2db2b769b"
+    },
+    "PaymasterFinanceLib": {
+      "address": "0x71446f3852ca9e92b794c71c86cc4d105cf082f2",
+      "runtimeHash": "0x2de0e2cee2a2a733b53c07e41e1a2d36926f273c7f3157979d287fd4ee847f1c"
+    },
+    "PaymasterRuleLib": {
+      "address": "0xb020e464ca602df6b80fa12d7e68365acd571649",
+      "runtimeHash": "0xbefc2997208c903b1521990f67e7a28fbd07502c60a413e80f641ef40752a328"
+    },
+    "PaymasterSponsorshipLib": {
+      "address": "0x2c3836eeb750ae997df77f91fb9930fdab649717",
+      "runtimeHash": "0x59149e46399c6d90aa1736390ca1a0a875f1908bcebb7a6515777a2d53cd8942"
+    },
+    "PaymasterHub": {
+      "address": "0x376cde78f7dde4ca111355f73e04a6b59974951a",
+      "runtimeHash": "0x1b7f88fbdd746fbc09054ffa2ac10304ba73b43ce0001e3f61243d42aa2b9f98"
+    },
+    "AuthorityRouter": {
+      "address": "0x5cb3a8e394e46d3813e568a94d48668c62b83558",
+      "runtimeHash": "0x86337825833cfcfb0bfcdf3990eb77ace77d26ce4c8fe8f8197aaafdd755524d"
+    },
+    "UniversalAccountRegistry": {
+      "address": "0x9e071bf4830139450f8f3e5a8fd67e963348aa83",
+      "runtimeHash": "0x8cb18e66d1372a210a0729e26019ce01b38786c3bd6e8a702bef7c737cbfddb4"
+    },
+    "PasskeyAccount": {
+      "address": "0x18b6f041488d95cd7a6ad34bba779fba9c458711",
+      "runtimeHash": "0x6f7c07bc57b7bfbdcfe7d03d9d65c79922e976cce06f9fa1806954f3115c15d2"
+    },
+    "GovernanceFactory": {
+      "address": "0x73abf3b0f40ddedfec79a615f9f0b4e273b4362b",
+      "runtimeHash": "0x60199790b3b10cbffb914c715ff115eeb09e0ecdff17ffb36de5dfd45d41ef80"
+    },
+    "PasskeyAccountRecoveryFallback": {
+      "address": "0x1a3e02e66482f2bbbc8a598f6781841fe9d4351d",
+      "runtimeHash": "0x378e47ab3f8cc20027ac801ad3b9e5a6939ba7180ae0b0dbe6264b7db1276600"
+    },
+    "QuickJoin": {
+      "address": "0xec622521734c2f4f04a90c52e2f80833a619cf28",
+      "runtimeHash": "0xafaef42ead9044655df033e20ae5c2f40c0b20f5b389c4d54442ef24e10c5820"
+    },
+    "PaymasterSharedSpendLib": {
+      "address": "0xa56fd9205c3ece568b8ce4b04d8ebb129e2186e5",
+      "runtimeHash": "0xb6258299db1c149e3bb18b572bce886359ac7df3c577d793a23674c3f53cdad9"
+    }
+  }
+}

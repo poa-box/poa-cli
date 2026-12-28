@@ -541,7 +541,7 @@ describe('pop task unclaim — release gate + receipts', () => {
     await unclaimHandler.handler(baseArgv());
 
     expect(mocks.recordIdempotentResult).toHaveBeenCalledWith(
-      ORG_ID, 'task.unclaim', 'idem-key',
+      ORG_ID, 'task.unclaim', JSON.stringify([GNOSIS, WALLET.toLowerCase(), 'idem-key']),
       expect.objectContaining({ taskId: '12', txHash: '0xabc' }),
       900,
     );
