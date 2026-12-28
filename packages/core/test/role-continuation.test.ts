@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ethers } from 'ethers';
 import { getAbi } from '../src/contracts';
 import { composeSubjectId } from '../src/authority/ids';
+import { subjectReturnHash } from '../src/governance/checked-authority';
 import { readRoleContinuation, readRoleConfigurationOutcome } from '../src/governance/role-continuation';
 import { knownFact } from '../src/data/facts';
 import { planExistingRoleConfiguration } from '../src/governance/role-planning';
@@ -9,13 +10,17 @@ const addr = (x: string) => '0x' + x.repeat(40), hash = (x: string) => '0x' + x.
 const AUTH = addr('1'), HV = addr('2'), EXEC = addr('3'), ACCOUNT = addr('4'), ORG = hash('5');
 const TX = hash('6'), EXECTX = hash('7'), HEAD = hash('8'), OLD = hash('9'), EXECBLOCK = hash('a'), META = hash('b');
 const a = new ethers.utils.Interface(getAbi('MembershipAuthority')), h = new ethers.utils.Interface(getAbi('HybridVotingNew')), e = new ethers.utils.Interface(getAbi('Executor'));
-function fixture(kind: 'Role' | 'Group' = 'Role') {
+function fixture(kind: 'Role' | 'Group' = 'Role', checked = false, innerTarget = AUTH, expectedId?: string) {
   const subjectId = composeSubjectId(AUTH, 15);
   const creationCall = { target: AUTH, value: '0', calldata: a.encodeFunctionData(kind === 'Role' ? 'createRole' : 'createGroup', ['Builders', META, 'image', kind === 'Role' ? 2 : []]) };
+  if (checked) {
+    creationCall.target = EXEC;
+    creationCall.calldata = e.encodeFunctionData('checkedCall', [innerTarget, creationCall.calldata, subjectReturnHash(expectedId ?? subjectId)]);
+  }
   const title = ethers.utils.hexlify(ethers.utils.toUtf8Bytes('Create Builders'));
   const txs: any = {
     [TX]: { hash: TX, to: HV, from: ACCOUNT, chainId: 100, blockNumber: 50, blockHash: OLD, value: ethers.constants.Zero,
-      data: h.encodeFunctionData('createProposal', [title, META, 10, 2, [[[AUTH, 0, creationCall.calldata]], []], []]) },
+      data: h.encodeFunctionData('createProposal', [title, META, 10, 2, [[[creationCall.target, 0, creationCall.calldata]], []], []]) },
     [EXECTX]: { hash: EXECTX, to: HV, from: ACCOUNT, chainId: 100, blockNumber: 90, blockHash: EXECBLOCK, value: ethers.constants.Zero, data: h.encodeFunctionData('announceWinner', [7]) },
   };
   const log = (iface: ethers.utils.Interface, emitter: string, name: string, args: any[], txHash: string) => ({
@@ -25,7 +30,7 @@ function fixture(kind: 'Role' | 'Group' = 'Role') {
     [TX]: { status: 1, transactionHash: TX, blockNumber: 50, blockHash: OLD, logs: [log(h, HV, 'NewProposal', [7, title, META, 2, 1600, 1000], TX)] },
     [EXECTX]: { status: 1, transactionHash: EXECTX, blockNumber: 90, blockHash: EXECBLOCK, logs: [
       log(a, AUTH, 'SubjectCreated', [subjectId, kind === 'Role' ? 0 : 1, 'Builders', META, kind === 'Role' ? 2 : 0], EXECTX),
-      log(e, EXEC, 'CallExecuted', [7, 0, AUTH, 0], EXECTX), log(e, EXEC, 'BatchExecuted', [7, 1], EXECTX), log(h, HV, 'ProposalExecuted', [7, 0, 1], EXECTX),
+      log(e, EXEC, 'CallExecuted', [7, 0, creationCall.target, 0], EXECTX), log(e, EXEC, 'BatchExecuted', [7, 1], EXECTX), log(h, HV, 'ProposalExecuted', [7, 0, 1], EXECTX),
     ] },
   };
   const row: any = { id: HV + '-7', proposalId: '7', transactionHash: TX, createdAtBlock: '50', wasExecuted: true,
@@ -145,5 +150,21 @@ describe('existing-role metadata and indexed attribution', () => {
     if (mode === 'indexed source block') i.context.data.indexedAuthoritySource = { ...i.context.data.indexedAuthoritySource, block: { number: '101', hash: HEAD } };
     if (mode === 'accepted subject') i.context.data.accounts[0].acceptedSubjectId = composeSubjectId(AUTH, 16);
     expect(planExistingRoleConfiguration(i).status).toBe('blocked');
+  });
+});
+
+describe('checked role creation continuation', () => {
+  it.each(['Role','Group'] as const)('proves the exact wrapped %s against the actual subject ID and outer target', async kind => {
+    const f = fixture(kind, true);
+    expect(await readRoleContinuation(f.input)).toMatchObject({ state: 'created', subjectId: f.subjectId });
+  });
+  it('rejects mismatched committed return hash even with a plausible SubjectCreated event', async () => {
+    await expect(readRoleContinuation(fixture('Role', true, AUTH, composeSubjectId(AUTH, 16)).input)).rejects.toThrow('CHECKED_SUBJECT_ID_MISMATCH');
+  });
+  it('rejects unrelated inner targets and a raw outer event substituted for the wrapper', async () => {
+    await expect(readRoleContinuation(fixture('Role', true, addr('c')).input)).rejects.toThrow('EXACT_ROLE_CREATION_CALL_REQUIRED');
+    const f = fixture('Role', true);
+    f.receipts[EXECTX].logs[1] = f.log(e, EXEC, 'CallExecuted', [7, 0, AUTH, 0], EXECTX);
+    await expect(readRoleContinuation(f.input)).rejects.toThrow('EXACT_ROLE_EXECUTION_EVENTS_REQUIRED');
   });
 });

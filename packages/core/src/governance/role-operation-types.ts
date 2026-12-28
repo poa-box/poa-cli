@@ -16,7 +16,9 @@ export type RoleOperationRequest = ({ mode: 'create' } | { mode: 'existing'; sub
   | { mode: 'compound' }) & { role: RoleOperationRole; metadata?: { name: string; description: string } };
 export interface RoleOperationSources {
   indexed: { endpoint: string; query: AuthoritySnapshotQuery };
-  rpc: { endpoint: string; provider: ProvenanceProvider & Pick<ethers.providers.Provider, 'call'> };
+  rpc: { endpoint: string; provider: ProvenanceProvider & Pick<ethers.providers.Provider, 'call'> &
+    /** Required for live creation plans; read-only status and existing configuration do not need them. */
+    Partial<Pick<ethers.providers.Provider, 'getStorageAt' | 'getCode'>> };
   now: () => number;
 }
 export interface RoleOperationReadBounds {

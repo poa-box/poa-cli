@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "classification": "public-owner-supplied",
+  "sources": [
+    {
+      "id": "olas-mech",
+      "title": "Olas Mech marketplace",
+      "url": "https://olas.network/agent-economies/mech",
+      "path": "olas-mech.md",
+      "sha256": "5be07eea6c1ab29a883a1ac0dac8167860b80e9d5288ed79a13d8a0bf4df5520"
+    },
+    {
+      "id": "zkapi",
+      "title": "zkAPI repository",
+      "url": "https://github.com/ethereum/zkapi",
+      "path": "zkapi.md",
+      "sha256": "f252dda35a14d54b2f431a7878984f540b113803377d5a3a8b33c8f16f13c976"
+    },
+    {
+      "id": "x402",
+      "title": "x402 payment standard",
+      "url": "https://x402.org/",
+      "path": "x402.md",
+      "sha256": "275117ee77b6ce014e6901c5aab739368acbdcf560ef82712dcd52d305a11910"
+    },
+    {
+      "id": "tlsnotary",
+      "title": "TLSNotary source authenticity",
+      "url": "https://tlsnotary.org/about/",
+      "path": "tlsnotary.md",
+      "sha256": "0780a8f5f922395dca4be03704fe4bb24583b71deaad02de15c156db134e0106"
+    },
+    {
+      "id": "ipfs",
+      "title": "IPFS persistence and privacy",
+      "url": "https://docs.ipfs.tech/concepts/persistence/",
+      "path": "ipfs.md",
+      "sha256": "08cf539ffad6a0307dc0e0b7023e4388384a023e339e36b67ef7326835973355"
+    },
+    {
+      "id": "argus-history",
+      "title": "Original Argus experiment report",
+      "url": "https://github.com/poa-box/poa-cli/blob/5f75d02159defe319baf74b773e750dac650455f/reports/sessions/state-of-argus-day-2.md",
+      "path": "argus-history.md",
+      "sha256": "de20c76cea3327b6cfabc2082621f76300c8c19428c7961da47de8254a465f76"
+    }
+  ]
+}

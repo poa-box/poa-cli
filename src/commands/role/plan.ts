@@ -1,7 +1,9 @@
 import fs from 'fs';
 import type { Argv } from 'yargs';
 import { ethers } from 'ethers';
-import { planRoleCreation, planExistingRoleConfiguration, type RoleConfigurationRequest } from '@poa-box/core/governance/role-planning';
+import { planRoleCreation, planExistingRoleConfiguration, resolveRoleCreationPlan, type RoleConfigurationRequest, type RoleCreationPlan, type ExistingRoleConfigurationPlan } from '@poa-box/core/governance/role-planning';
+import { decodeAuthorityCreation } from '@poa-box/core/governance/checked-authority';
+import { getAbi } from '../../lib/contracts';
 import { normalizeSubjectId } from '@poa-box/core/authority/ids';
 import { buildGovernanceProposal } from '@poa-box/core/tx/governance';
 import { readRoleContinuation, readRoleConfigurationOutcome } from '@poa-box/core/governance/role-continuation';
@@ -25,7 +27,7 @@ export function rolePlanHandler(kind: 'Role' | 'Group', submit = false) {
         .option('subject', { type: 'string', describe: 'Existing verified subject ID; omit to plan creation alone' });
       if (submit) y = y.option('expected-fingerprint', { type: 'string', demandOption: true, describe: 'Fingerprint from a reviewed plan; current evidence is collected again' })
         .option('duration', { type: 'number', default: 60, describe: 'Governance vote duration in minutes' });
-      return y.epilogue('Creation and configuration are separate votes. After creation executes, use continuation with the exact creation transaction and calldata. No subject ID is predicted.');
+      return y.epilogue('Creation and configuration are separate votes. After creation executes, use continuation with the exact creation transaction and calldata. The exact creation return is checked on compatible executors; an intervening allocation requires review again.');
     },
     handler: async (argv: any) => {
       const request = requestFromFile(argv.file, kind);
@@ -33,7 +35,9 @@ export function rolePlanHandler(kind: 'Role' | 'Group', submit = false) {
       const evidence = await readRoleEvidence(argv);
       const context = await rolePlanningContext(evidence, request, subjectId);
       const input = { scope: evidence.scope, freshness: evidence.freshness, context, request };
-      const plan = subjectId === undefined ? planRoleCreation(input) : planExistingRoleConfiguration({ ...input, subjectId });
+      const raw = subjectId === undefined ? planRoleCreation(input) : planExistingRoleConfiguration({ ...input, subjectId });
+      const plan = await resolveRoleCreationPlan<RoleCreationPlan | ExistingRoleConfigurationPlan>(raw, evidence.provider, evidence.scope, Number(evidence.freshness.block.number));
+      await evidence.assertCanonical();
       if (!submit || plan.status !== 'ready') {
         if (output.isJsonMode()) output.json({ orgId: evidence.scope.orgId, phase: subjectId === undefined ? 'creation' : 'configuration', plan,
           indexedSource: evidence.snapshot.source, liveSource: evidence.rpcSource });
@@ -55,8 +59,10 @@ export function rolePlanHandler(kind: 'Role' | 'Group', submit = false) {
       const current = await readRoleEvidence(argv);
       const currentRequest = requestFromFile(argv.file, kind);
       const refreshed = await rolePlanningContext(current, currentRequest, subjectId);
-      const next = subjectId === undefined ? planRoleCreation({ scope: current.scope, freshness: current.freshness, context: refreshed, request: currentRequest })
+      const nextRaw = subjectId === undefined ? planRoleCreation({ scope: current.scope, freshness: current.freshness, context: refreshed, request: currentRequest })
         : planExistingRoleConfiguration({ scope: current.scope, freshness: current.freshness, context: refreshed, request: currentRequest, subjectId });
+      const next = await resolveRoleCreationPlan<RoleCreationPlan | ExistingRoleConfigurationPlan>(nextRaw, current.provider, current.scope, Number(current.freshness.block.number));
+      await current.assertCanonical();
       if (next.status !== 'ready' || next.data.fingerprint !== plan.data.fingerprint) throw new Error('STALE_ROLE_PLAN');
       const result = await executeTx(new ethers.Contract(intent.to, intent.abi, ctx.signer), intent.method, intent.args, { dryRun: argv.dryRun });
       finishWrite(result, { successMsg: `${kind} ${subjectId ? 'configuration' : 'creation'} proposal created`, fields: {
@@ -73,7 +79,7 @@ export function rolePlanHandler(kind: 'Role' | 'Group', submit = false) {
 export const roleContinuationHandler = {
   builder: (y: Argv) => y.option('creation-tx', { type: 'string', demandOption: true, describe: 'Exact transaction that submitted the creation/configuration proposal' })
     .option('account', { type: 'string', demandOption: true, describe: 'Original proposal caller address' })
-    .option('creation-calldata', { type: 'string', describe: 'Exact MembershipAuthority createRole/createGroup calldata (creation continuation)' })
+    .option('creation-calldata', { type: 'string', describe: 'Exact creationCall calldata, including the checked Executor wrapper if used' })
     .option('batch-file', { type: 'string', describe: 'Exact configuration ExecutionCall[] JSON (configuration outcome)' })
     .conflicts('creation-calldata', 'batch-file')
     .option('proposal', { type: 'string', describe: 'Optional exact proposal ID constraint' })
@@ -88,8 +94,12 @@ export const roleContinuationHandler = {
       query: evidence.indexed.protocolQuery, provider: evidence.provider, creationTransactionHash: argv.creationTx, proposalId: argv.proposal,
       ...(argv.creationOperation ? { creationOperation: JSON.parse(argv.creationOperation) } : {}),
       ...(argv.executionOperation ? { executionOperation: JSON.parse(argv.executionOperation) } : {}), freshness: evidence.freshness };
+    const creationCall = argv.creationCalldata && { target: String(argv.creationCalldata).slice(0, 10).toLowerCase() ===
+      new ethers.utils.Interface(getAbi('Executor')).getSighash('checkedCall').toLowerCase() ? scope.contracts.executor : scope.contract,
+      value: '0', calldata: argv.creationCalldata };
+    if (creationCall) decodeAuthorityCreation(creationCall, scope.contracts);
     const outcome = argv.batchFile ? await readRoleConfigurationOutcome({ ...args, batch: JSON.parse(fs.readFileSync(argv.batchFile, 'utf8')) })
-      : await readRoleContinuation({ ...args, creationCall: { target: scope.contract, value: '0', calldata: argv.creationCalldata },
+      : await readRoleContinuation({ ...args, creationCall: creationCall!,
         subjects: { ...evidence.snapshot, data: evidence.snapshot.data.subjects } });
     await evidence.assertCanonical();
     if (output.isJsonMode()) output.json({ orgId: scope.orgId, outcome, source: evidence.indexed.source });

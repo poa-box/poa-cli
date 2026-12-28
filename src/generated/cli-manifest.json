@@ -2009,6 +2009,10 @@
           "description": "Skip pre-flight check and announce anyway",
           "default": false
         },
+        "gas-limit": {
+          "type": "number",
+          "description": "Reviewed direct EOA gas cap (50000–8000000); disables sponsorship for this announcement"
+        },
         "idempotency-key": {
           "type": "string",
           "description": "Task #375 (HB#217) idempotency cache."
@@ -2044,6 +2048,10 @@
       "sideEffects": [],
       "positionals": [],
       "options": {
+        "gas-limit": {
+          "type": "number",
+          "description": "Reviewed direct EOA gas cap (50000–8000000); disables sponsorship for this announcement"
+        },
         "idempotency-key": {
           "type": "string",
           "description": "Task #375 (HB#217) idempotency cache."
@@ -3836,7 +3844,7 @@
         },
         "creation-calldata": {
           "type": "string",
-          "description": "Exact MembershipAuthority createRole/createGroup calldata (creation continuation)"
+          "description": "Exact creationCall calldata, including the checked Executor wrapper if used"
         },
         "creation-operation": {
           "type": "string",
@@ -4713,7 +4721,7 @@
         },
         "creation-calldata": {
           "type": "string",
-          "description": "Exact MembershipAuthority createRole/createGroup calldata (creation continuation)"
+          "description": "Exact creationCall calldata, including the checked Executor wrapper if used"
         },
         "creation-operation": {
           "type": "string",

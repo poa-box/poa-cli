@@ -167,3 +167,12 @@ describe('resolveProposalId — fuzzy --proposal resolution', () => {
     expect(id).toBe(2);
   });
 });
+
+describe('reviewed explicit announcement gas cap', () => {
+  it('accepts only integer direct-EOA bounds and preserves omitted default', async () => {
+    const { reviewedAnnouncementGasLimit } = await import('../../src/commands/vote/helpers');
+    expect(reviewedAnnouncementGasLimit(undefined)).toBeUndefined();
+    for (const value of [50000, 3000000, 8000000]) expect(reviewedAnnouncementGasLimit(value)).toBe(value);
+    for (const value of ['3000000', 49999, 8000001, NaN, Infinity, 50000.25, null]) expect(() => reviewedAnnouncementGasLimit(value)).toThrow('--gas-limit');
+  });
+});

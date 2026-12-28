@@ -69,6 +69,7 @@ pop vote announce [flags]
 | Flag | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--force` | boolean | no | `false` | Skip pre-flight check and announce anyway |
+| `--gas-limit` | number | no | - | Reviewed direct EOA gas cap (50000–8000000); disables sponsorship for this announcement |
 | `--idempotency-key` | string | no | - | Task #375 (HB#217) idempotency cache. |
 | `--no-idempotency` | boolean | no | `false` | Bypass the idempotency cache. |
 | `--proposal` | string | yes | - | Proposal ID (number) or fuzzy title query |
@@ -84,6 +85,7 @@ pop vote execute [flags]
 
 | Flag | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
+| `--gas-limit` | number | no | - | Reviewed direct EOA gas cap (50000–8000000); disables sponsorship for this announcement |
 | `--idempotency-key` | string | no | - | Task #375 (HB#217) idempotency cache. |
 | `--no-idempotency` | boolean | no | `false` | Bypass the idempotency cache. |
 | `--proposal` | string | yes | - | Proposal ID (number) or fuzzy title query |

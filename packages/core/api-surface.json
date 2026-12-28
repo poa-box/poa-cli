@@ -469,6 +469,9 @@
     "stringToBytes32",
     "toChecksumAddress"
   ],
+  "encoding/canonical-call": [
+    "decodeCanonicalCall"
+  ],
   "encoding/cid": [
     "CidCodecOptions",
     "bytes32ToCidV0",
@@ -605,6 +608,12 @@
     "validateGovernanceBatches",
     "votingLaneForBatches"
   ],
+  "governance/checked-authority": [
+    "CheckedCreationProvider",
+    "decodeAuthorityCreation",
+    "resolveAuthorityCreationCall",
+    "subjectReturnHash"
+  ],
   "governance/dd-authorization": [
     "DirectDemocracyAuthorizationData",
     "DirectDemocracyAuthorizationInput",
@@ -728,6 +737,7 @@
     "planRoleCreation",
     "requireLivePlanningSnapshot",
     "requirePlanningFact",
+    "resolveRoleCreationPlan",
     "validateExistingRolePlanFreshness",
     "validateRoleCreationFreshness",
     "validateRolePlanFreshness"

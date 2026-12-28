@@ -10,6 +10,7 @@ import { emailHash } from '../src/zkemail';
 import { paymasterSubjectKey, SUBJECT_TYPE } from '../src/sponsorship/codec';
 import { AUTHORITY_KEYS as PERM_KEYS, permissionKey } from '../src/tx/authority';
 import { readRoleOperationEvidence, reviewRoleOperation, prepareRoleOperation, revalidatePreparedRoleOperation, readRoleOperationStatus } from '../src/governance/role-operations';
+import { decodeAuthorityCreation, subjectReturnHash } from '../src/governance/checked-authority';
 import { planRoleConfiguration } from '../src/governance/role-planning';
 import type { RoleOperationRequest, RoleOperationSources, RoleOperationScope, RoleOperationResult, RoleOperationReview } from '../src/governance/role-operations';
 
@@ -25,7 +26,7 @@ function fixture(mode: RoleOperationRequest['mode'] = 'create') {
   const scope: RoleOperationScope = { chainId: 100, orgId: ORG, contract: AUTH, account: ACCOUNT, contracts: { membershipAuthority: AUTH, hybridVoting: HV, executor: EXEC } };
   const request: RoleOperationRequest = mode === 'existing' ? { mode, subjectId: id, role: { kind: 'Role', name: 'Builders' } } : { mode, role: { kind: 'Role', name: 'Builders' } };
   const f = { scope, request, now: 1000, timestamp: 1000, height: 100, blockHash: hash('8'), root: ethers.constants.HashZero, rootCid: ethers.constants.HashZero,
-    executor: EXEC, currentMeta: META, image: 'existing-image', accepted: false, memberCount: '0', cap: '2', minter: false, registered: false, epochLen: 0,
+    executor: EXEC, checked: false, nextId: composeSubjectId(AUTH, 16), currentMeta: META, image: 'existing-image', accepted: false, memberCount: '0', cap: '2', minter: false, registered: false, epochLen: 0,
     classConfig: { strategy: 0, slicePct: 100, quadratic: false, minBalance: '0', asset: ethers.constants.AddressZero, hatIds: [] as string[] },
     subjects: [{ id, subjectId: id, kind: 'Role', name: 'Builders', defaultAllow: false, maxMembers: '2', memberCount: '0', activeMemberCount: '0', createdAt: '1', vouchConfig: null, managerConfig: null }],
     groupEdges: [] as any[], archive: [] as any[], exactRows: new Map<string, any>(), txs: new Map<string, any>(), receipts: new Map<string, any>(), docs: new Map<string, unknown>(),
@@ -34,6 +35,8 @@ function fixture(mode: RoleOperationRequest['mode'] = 'create') {
   const interfaces = Object.fromEntries(Object.entries(abiNames).map(([key, name]) => [key, new ethers.utils.Interface(getAbi(name))]));
   const provider: any = {
     getNetwork: vi.fn(async () => ({ chainId: 100 })),
+    getCode: vi.fn(async () => f.checked ? '0x63' + e.getSighash('checkedCall').slice(2) : '0x6000'),
+    getStorageAt: vi.fn(async () => ethers.constants.HashZero),
     getBlock: vi.fn(async (tag: string | number) => {
       for (const tx of f.txs.values()) if (tag === tx.blockHash || typeof tag === 'string' && tag.startsWith('0x') && BigInt(tag) === BigInt(tx.blockNumber)) return { number: tx.blockNumber, hash: tx.blockHash, timestamp: 900 };
       return { number: f.height, hash: f.blockHash, timestamp: f.timestamp };
@@ -49,6 +52,7 @@ function fixture(mode: RoleOperationRequest['mode'] = 'create') {
       if (key === 'membershipAuthority') {
         if (method === 'executor') values = [f.executor];
         else if (method === 'orgId') values = [ORG];
+        else if (method === 'createRole' || method === 'createGroup') { expect(tx.from).toBe(EXEC); values = [f.nextId]; }
         else if (method === 'subjectCount') values = [f.subjects.length];
         else if (method === 'getSubject') { const row = f.subjects.find(row => row.subjectId === String(parsed.args[0])); if (!row) throw new Error('Subject missing'); values = [[row.kind === 'Group' ? 1 : 0, row.name, f.currentMeta, f.image, f.cap, true]]; }
         else if (method === 'groupMemberRoles') values = [f.groupEdges.filter(row => row.groupSubjectId === String(parsed.args[0]) && row.isActive).map(row => row.roleSubjectId)];
@@ -60,7 +64,10 @@ function fixture(mode: RoleOperationRequest['mode'] = 'create') {
       else if (key === 'hybridVoting') values = method === 'executor' ? [f.executor] : [[f.classConfig]];
       else if (key === 'registry') values = method === 'getOrgMetadataAdminHat' ? [id] : [];
       else if (key === 'paymaster') values = method === 'getBudget' ? [[0, 0, f.epochLen, 0]] : [];
-      else if (key === 'executor') values = method === 'hats' ? [AUTH] : [f.minter];
+      else if (key === 'executor') {
+        if (method === 'checkedCall') { expect(tx.from).toBe(EXEC); expect(parsed.args[0]).toBe(AUTH); expect(parsed.args[2]).toBe(subjectReturnHash(f.nextId)); values = []; }
+        else values = method === 'hats' ? [AUTH] : [f.minter];
+      }
       else if (key === 'email') values = method === 'executor' ? [EXEC] : method === 'merkleRoot' ? [f.root] : method === 'allowlistCid' ? [f.rootCid]
         : method === 'isEmailRegistered' ? [f.registered] : [addr('a')];
       else throw new Error('Unexpected module');
@@ -725,5 +732,26 @@ describe('shared exact status and actual-ID continuation', () => {
       const result = await readRoleOperationStatus({ scope: f.scope, sources: f.sources, creation, ...(mode === 'configuration' ? { configuration: { transactionHash: creation.transactionHash, batch: [{ ...creation.call, calldata: a.encodeFunctionData('setSubjectDefault', [f.id, true, false]) }] } } : {}) });
       expect(result.status).toBe('unknown'); expect(result).not.toHaveProperty('data');
     }
+  });
+});
+
+describe('Executor v7 checked role plans', () => {
+  it.each(['Role', 'Group'] as const)('binds exact %s creation return before and after metadata publication', async kind => {
+    const f = fixture(); f.checked = true;
+    f.request.role = { kind, name: 'New team', ...(kind === 'Group' ? { memberRoleIds: [f.id] } : { maxMembers: '2' }) };
+    f.request.metadata = { name: 'New team', description: 'Check exact final pointer' };
+    const review = ready(await reviewRoleOperation(f.input()));
+    const prepared = ready(await prepareRoleOperation(f.prepare(review)));
+    expect(prepared.batch[0].target).toBe(EXEC);
+    const wrapped = decodeAuthorityCreation(prepared.batch[0], f.scope.contracts);
+    expect(wrapped.expectedReturnHash).toBe(subjectReturnHash(f.nextId));
+    expect(wrapped.create.args[1]).toBe(hash('c'));
+    expect((await revalidatePreparedRoleOperation({ ...f.prepare(review), prepared })).status).toBe('ready');
+    f.nextId = composeSubjectId(AUTH, 17);
+    expect(await revalidatePreparedRoleOperation({ ...f.prepare(review), prepared })).toMatchObject({ status: 'blocked', codes: ['STALE_ROLE_OPERATION_REVIEW'] });
+  });
+  it('does not treat unavailable capability as legacy', async () => {
+    const f = fixture(); delete f.provider.getCode;
+    expect(await reviewRoleOperation(f.input())).toMatchObject({ status: 'blocked', codes: ['ROLE_EXECUTOR_CAPABILITY_UNAVAILABLE'] });
   });
 });

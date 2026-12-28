@@ -146,6 +146,7 @@ export function finishWrite(
       method: result.method,
       to: result.to,
       gasEstimate: result.gasEstimate,
+      ...(result.gasLimit !== undefined ? { gasLimit: result.gasLimit } : {}),
     });
     return;
   }
