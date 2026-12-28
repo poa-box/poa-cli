@@ -111,7 +111,7 @@ export const announceAllHandler = {
       }
 
       const contracts = await resolveVotingContracts(argv.org, argv.chain);
-      const { signer } = createSigner({ privateKey: argv.privateKey as string, chainId: argv.chain, rpcUrl: argv.rpc as string });
+      const { signer, chainId } = createSigner({ privateKey: argv.privateKey as string, chainId: argv.chain, rpcUrl: argv.rpc as string });
 
       const run = async (): Promise<Record<string, any>> => {
         spin.start();
@@ -179,7 +179,7 @@ export const announceAllHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, orgId, 'vote.announce-all', run);
+        await withIdempotency(argv, orgId, 'vote.announce-all', run, { chainId, address: signer.address });
       }
     } catch (err: any) {
       spin.stop();

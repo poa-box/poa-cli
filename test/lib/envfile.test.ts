@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, statSync, readFileSync, existsSync } from 'fs';
+import { mkdtempSync, rmSync, writeFileSync, statSync, readFileSync, existsSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { writeEnvFile, updateEnvVar, readEnvFile } from '../../src/lib/envfile';
@@ -53,6 +53,16 @@ describe('writeEnvFile', () => {
     writeEnvFile(file, { A: '1' });
     expect(existsSync(file)).toBe(true);
     expect(readEnvFile(file)).toEqual({ A: '1' });
+  });
+
+  it('atomically refuses no-clobber and refuses symlink targets', () => {
+    const file = join(dir, '.env'), link = join(dir, 'link.env');
+    writeEnvFile(file, { A: 'first' });
+    expect(() => writeEnvFile(file, { A: 'second' }, { overwrite: false })).toThrow();
+    expect(readEnvFile(file)).toEqual({ A: 'first' });
+    symlinkSync(file, link);
+    expect(() => writeEnvFile(link, { A: 'second' })).toThrow();
+    expect(readEnvFile(file)).toEqual({ A: 'first' });
   });
 
   it('ends the file with a trailing newline', () => {

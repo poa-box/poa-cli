@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ethers } from 'ethers';
+import { EOA_DELEGATION } from '../src/accounts/constants';
 import { readFileSync, existsSync } from 'fs';
 import { join, dirname, resolve } from 'path';
 import { buildSchema, parse, visit, validate } from 'graphql';
@@ -26,7 +27,7 @@ import { knownFact, SourceRef, SourceSnapshot } from '../src/data/facts';
 // Entire optional execution stack is mocked. No real signing, network, uploads or provider.
 const transport = vi.hoisted(() => ({ mode: 'ok', sendCount: 0, waitCount: 0, operation: undefined as any, signCount: 0 }));
 vi.mock('viem', async importOriginal => ({ ...await importOriginal<typeof import('viem')>(),
-  createPublicClient: () => ({ getCode: async () => '0xef0100', readContract: async () => 9n }),
+  createPublicClient: () => ({ getCode: async () => '0xef0100' + EOA_DELEGATION.slice(2), readContract: async () => 9n }),
   createWalletClient: () => ({ signAuthorization: async () => ({}), signMessage: async () => { transport.signCount++; return '0x' + '11'.repeat(65); } }),
 }));
 vi.mock('viem/accounts', () => ({ privateKeyToAccount: () => ({ address: '0x1111111111111111111111111111111111111111' }) }));

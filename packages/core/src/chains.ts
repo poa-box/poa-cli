@@ -301,12 +301,16 @@ export function resolveNetworkConfig(
     return trimmed || undefined;
   };
 
+  // Generic overrides belong to the configured default chain, including
+  // callers that propagate its numeric ID explicitly. A different chain must
+  // never inherit them. GraphClient supplies the numeric ID on every query.
+  const matchesDefault = !chainIdOverride || String(chainId) === env.POP_DEFAULT_CHAIN;
   const resolvedRpc = envUrl(`POP_${networkName}_RPC`)
-    || (chainIdOverride ? undefined : envUrl('POP_RPC_URL'))
+    || (matchesDefault ? envUrl('POP_RPC_URL') : undefined)
     || network.rpcUrl;
 
   const resolvedSubgraph = envUrl(`POP_${networkName}_SUBGRAPH`)
-    || (chainIdOverride ? undefined : envUrl('POP_SUBGRAPH_URL'))
+    || (matchesDefault ? envUrl('POP_SUBGRAPH_URL') : undefined)
     || network.subgraphUrl;
 
   return { ...network, resolvedRpc, resolvedSubgraph };

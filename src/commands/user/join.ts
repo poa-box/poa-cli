@@ -255,7 +255,7 @@ export const joinHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'user.join', run);
+        await withIdempotency(argv, ctx.orgId, 'user.join', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

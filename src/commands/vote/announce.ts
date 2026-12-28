@@ -140,7 +140,7 @@ export const announceHandler = {
               receiptOutcome,
               note: 'The proposal was finalized but inner execution reverted. ' +
                 'Gas was burned. Diagnose by inspecting the CallFailed events in the tx, ' +
-                'fix the issue, and create a new proposal. The old one cannot be re-executed.',
+                'reconcile current proposal state and timing. Retry only if a fresh simulation confirms the same proposal is still executable; otherwise repropose.',
             });
             process.exit(EXIT.TX_FAILED);
           }
@@ -168,7 +168,7 @@ export const announceHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'vote.announce', run);
+        await withIdempotency(argv, ctx.orgId, 'vote.announce', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

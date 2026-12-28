@@ -298,3 +298,14 @@ Pre-flight checks (code `4`) run before writes by default; skip them with
 - [Quickstart](quickstart.md) — earn your first participation tokens in 5 minutes.
 - [Deploy an org](deploy-an-org.md) — stand up your own worker-owned organization.
 - [CLI reference](../reference/cli/index.md) — every command and flag.
+
+## Explicit actor profiles
+
+For independent agents, initialize using `--profile-file /absolute/path/actor.env`
+and `--no-show-mnemonic` to keep the generated mnemonic out of stdout and
+JSON. Protect and back up the resulting private file. Set `POP_ENV_FILE` to
+its absolute path to disable the default .env search. Key-bearing profiles
+require owner-only permissions; conflicts with inherited identity and state
+homes fail closed. Default actor state stays beside the selected profile.
+The explicit profile will also refuse signing with another key or chain.
+See the [Argus II checklist](../guides/argus-ii-cli.md) for strict preflight.

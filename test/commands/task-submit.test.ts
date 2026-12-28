@@ -280,7 +280,7 @@ describe('pop task submit — preflight-first ordering', () => {
       txHash: '0xsub',
     }));
     expect(mocks.recordIdempotentResult).toHaveBeenCalledWith(
-      ORG_ID, 'task.submit', 'idem-key',
+      ORG_ID, 'task.submit', JSON.stringify([11155111, WALLET.toLowerCase(), 'idem-key']),
       expect.objectContaining({ taskId: '12', txHash: '0xsub', ipfsCid: CID }),
       900,
     );

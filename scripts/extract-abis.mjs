@@ -49,8 +49,8 @@ export const MAPPING = {
  * definitions in. Deduped by signature; functions are never merged.
  */
 const MERGE_COMPANIONS = {
-  HybridVoting: ['HybridVotingCore', 'HybridVotingProposals', 'HybridVotingConfig', 'VotingErrors', 'VotingMath'],
-  DirectDemocracyVoting: ['VotingErrors', 'VotingMath', 'ValidationLib'],
+  HybridVoting: ['HybridVotingCore', 'HybridVotingProposals', 'HybridVotingConfig', 'VotingErrors', 'VotingMath', 'BallotPolicy'],
+  DirectDemocracyVoting: ['VotingErrors', 'VotingMath', 'ValidationLib', 'BallotPolicy'],
   TaskManager: ['TaskPerm', 'BudgetLib', 'ValidationLib', 'SubjectSet'],
   PaymasterHub: [
     'PaymasterHubErrors', 'PaymasterGraceLib', 'PaymasterPostOpLib', 'PaymasterCalldataLib',
@@ -135,6 +135,25 @@ function signatures(abi) {
   return sigs;
 }
 
+/** The ABI does not depend on JSON property or fragment order. Keep existing
+ * semantically identical fragments verbatim and append genuinely new ones, so
+ * solc/Forge serialization differences do not obscure the release changes. */
+function stableAgainstPrevious(previous, incoming) {
+  const key = item => itemSignature(item);
+  const remaining = new Map(incoming.map(item => [key(item), item]));
+  const stable = value => value && typeof value === 'object'
+    ? Array.isArray(value) ? value.map(stable) : Object.fromEntries(Object.keys(value).sort().map(k => [k, stable(value[k])]))
+    : value;
+  const result = [];
+  for (const prior of previous) {
+    const next = remaining.get(key(prior));
+    if (!next) continue;
+    result.push(JSON.stringify(stable(prior)) === JSON.stringify(stable(next)) ? prior : next);
+    remaining.delete(key(prior));
+  }
+  return result.concat([...remaining.values()]);
+}
+
 export function extractAbis(outDir, targetDir = abiDir) {
   let changed = 0;
   // Validate the complete input before writing anything. A failed build or a
@@ -151,13 +170,20 @@ export function extractAbis(outDir, targetDir = abiDir) {
       throw new Error(`no .abi array in ${artifactPath}`);
     }
     const abi = dedupeAbi(mergeCompanionAbi(artifact.abi, contract, outDir));
+    // Gnosis still runs OrgRegistry v2, whose static-mode bootstrap error
+    // was removed from the #194 candidate. Keep the old error decoder (no
+    // function or event is added) while that deployment remains supported.
+    if (contract === 'OrgRegistry' && !abi.some(row => row.type === 'error' && row.name === 'AutoUpgradeRequired')) {
+      abi.push({ inputs: [], name: 'AutoUpgradeRequired', type: 'error' });
+    }
 
     prepared.push({ fileBase, abi });
   }
 
   for (const { fileBase, abi } of prepared) {
     const target = join(targetDir, `${fileBase}.json`);
-    const next = JSON.stringify(abi, null, 2) + '\n';
+    const previous = existsSync(target) ? JSON.parse(readFileSync(target, 'utf-8')) : undefined;
+    const next = JSON.stringify(previous ? stableAgainstPrevious(previous, abi) : abi, null, 2) + '\n';
 
     if (existsSync(target)) {
       const prevAbi = JSON.parse(readFileSync(target, 'utf-8'));

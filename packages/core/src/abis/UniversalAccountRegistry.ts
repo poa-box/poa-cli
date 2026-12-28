@@ -773,6 +773,146 @@ export const UniversalAccountRegistryAbi = [
     "type": "error",
     "name": "UserNotPresent",
     "inputs": []
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "user",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "credentialId",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "string",
+        "name": "username",
+        "type": "string"
+      },
+      {
+        "internalType": "uint256",
+        "name": "deadline",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      },
+      {
+        "components": [
+          {
+            "internalType": "bytes",
+            "name": "authenticatorData",
+            "type": "bytes"
+          },
+          {
+            "internalType": "bytes",
+            "name": "clientDataJSON",
+            "type": "bytes"
+          },
+          {
+            "internalType": "uint256",
+            "name": "challengeIndex",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "typeIndex",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "r",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "s",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct WebAuthnLib.WebAuthnAuth",
+        "name": "auth",
+        "type": "tuple"
+      }
+    ],
+    "name": "registerAccountByActivePasskeySig",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "user",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "credentialId",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "metadataHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint256",
+        "name": "deadline",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "nonce",
+        "type": "uint256"
+      },
+      {
+        "components": [
+          {
+            "internalType": "bytes",
+            "name": "authenticatorData",
+            "type": "bytes"
+          },
+          {
+            "internalType": "bytes",
+            "name": "clientDataJSON",
+            "type": "bytes"
+          },
+          {
+            "internalType": "uint256",
+            "name": "challengeIndex",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "typeIndex",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "r",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "s",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct WebAuthnLib.WebAuthnAuth",
+        "name": "auth",
+        "type": "tuple"
+      }
+    ],
+    "name": "setProfileMetadataByActivePasskeySig",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
   }
 ] as const;
 

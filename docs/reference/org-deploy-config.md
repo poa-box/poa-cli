@@ -366,3 +366,32 @@ the passkey/bootstrap defaults); the config file above supplies the rest.
 - [getting-started/deploy-an-org.md](../getting-started/deploy-an-org.md) — deployment walkthrough.
 - [guides/org-admin.md](../guides/org-admin.md) — running the org after deploy (metadata, upgrades, audits).
 - [reference/errors-and-exit-codes.md](errors-and-exit-codes.md) — what a failed deploy reports.
+
+## Optional ParticipationToken issuance limits (candidate POP #194)
+
+`issuanceLimits` accepts exact raw decimal strings, not human PT amounts:
+
+```json doc-test=skip
+{
+  "issuanceLimits": {
+    "epochCapRaw": "100000000000000000000",
+    "delegatedAwardCapRaw": "10000000000000000000",
+    "creatorRewardCapRaw": "0"
+  }
+}
+```
+
+The creator reward cap fits uint128; other limits fit uint256. The creator cap
+must not exceed the delegated cap, which must not exceed the epoch cap. A
+nonzero creator cap requires the EducationHub. Bootstrap task payouts may
+not exceed the delegated award limit. These are PT governance policy fields,
+not a compute billing system.
+
+This opt-in selects `deployFullOrgWithIssuanceLimits`, including an explicit
+disabled ZkEmail tuple if email wasn't requested. It is absent on legacy
+deployer v21, even though VERSION still reports 2.0.0. The CLI checks the
+implementation and simulates the opt-in deployment before pinning or signing.
+Static deployments likewise simulate compatibility first; in particular
+OrgRegistry v2 rejects static bootstrap. A failed capability check does not
+switch deployment mode. Ordinary unsigned previews do not claim live
+compatibility. See the [Argus II operator checklist](../guides/argus-ii-cli.md).

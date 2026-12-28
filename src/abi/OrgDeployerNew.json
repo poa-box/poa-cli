@@ -1704,5 +1704,586 @@
         "internalType": "uint256"
       }
     ]
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "orgId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "orgName",
+            "type": "string"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "metadataHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "address",
+            "name": "registryAddr",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "deployerAddress",
+            "type": "address"
+          },
+          {
+            "internalType": "string",
+            "name": "deployerUsername",
+            "type": "string"
+          },
+          {
+            "internalType": "uint256",
+            "name": "regDeadline",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "regNonce",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bytes",
+            "name": "regSignature",
+            "type": "bytes"
+          },
+          {
+            "internalType": "bool",
+            "name": "autoUpgrade",
+            "type": "bool"
+          },
+          {
+            "internalType": "uint8",
+            "name": "hybridThresholdPct",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint8",
+            "name": "ddThresholdPct",
+            "type": "uint8"
+          },
+          {
+            "components": [
+              {
+                "internalType": "enum IHybridVotingInit.ClassStrategy",
+                "name": "strategy",
+                "type": "uint8"
+              },
+              {
+                "internalType": "uint8",
+                "name": "slicePct",
+                "type": "uint8"
+              },
+              {
+                "internalType": "bool",
+                "name": "quadratic",
+                "type": "bool"
+              },
+              {
+                "internalType": "uint256",
+                "name": "minBalance",
+                "type": "uint256"
+              },
+              {
+                "internalType": "address",
+                "name": "asset",
+                "type": "address"
+              },
+              {
+                "internalType": "uint256[]",
+                "name": "hatIds",
+                "type": "uint256[]"
+              }
+            ],
+            "internalType": "struct IHybridVotingInit.ClassConfig[]",
+            "name": "hybridClasses",
+            "type": "tuple[]"
+          },
+          {
+            "internalType": "address[]",
+            "name": "ddInitialTargets",
+            "type": "address[]"
+          },
+          {
+            "components": [
+              {
+                "internalType": "string",
+                "name": "name",
+                "type": "string"
+              },
+              {
+                "internalType": "string",
+                "name": "image",
+                "type": "string"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "metadataCID",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bool",
+                "name": "canVote",
+                "type": "bool"
+              },
+              {
+                "internalType": "bool",
+                "name": "open",
+                "type": "bool"
+              },
+              {
+                "internalType": "uint32",
+                "name": "maxMembers",
+                "type": "uint32"
+              },
+              {
+                "components": [
+                  {
+                    "internalType": "bool",
+                    "name": "enabled",
+                    "type": "bool"
+                  },
+                  {
+                    "internalType": "uint32",
+                    "name": "quorum",
+                    "type": "uint32"
+                  },
+                  {
+                    "internalType": "uint256",
+                    "name": "voucherRoleIndex",
+                    "type": "uint256"
+                  }
+                ],
+                "internalType": "struct RoleConfigStructs.RoleVouchingConfig",
+                "name": "vouching",
+                "type": "tuple"
+              },
+              {
+                "components": [
+                  {
+                    "internalType": "bool",
+                    "name": "mintToDeployer",
+                    "type": "bool"
+                  },
+                  {
+                    "internalType": "address[]",
+                    "name": "additionalWearers",
+                    "type": "address[]"
+                  }
+                ],
+                "internalType": "struct RoleConfigStructs.RoleDistributionConfig",
+                "name": "distribution",
+                "type": "tuple"
+              }
+            ],
+            "internalType": "struct RoleConfigStructs.RoleConfig[]",
+            "name": "roles",
+            "type": "tuple[]"
+          },
+          {
+            "components": [
+              {
+                "internalType": "string",
+                "name": "name",
+                "type": "string"
+              },
+              {
+                "internalType": "uint256[]",
+                "name": "memberRoleIndices",
+                "type": "uint256[]"
+              }
+            ],
+            "internalType": "struct RoleConfigStructs.GroupConfig[]",
+            "name": "groups",
+            "type": "tuple[]"
+          },
+          {
+            "components": [
+              {
+                "internalType": "uint256",
+                "name": "quickJoinRolesBitmap",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint256",
+                "name": "tokenMemberRolesBitmap",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint256",
+                "name": "tokenApproverRolesBitmap",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint256",
+                "name": "taskCreatorRolesBitmap",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint256",
+                "name": "educationCreatorRolesBitmap",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint256",
+                "name": "educationMemberRolesBitmap",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint256",
+                "name": "hybridProposalCreatorRolesBitmap",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint256",
+                "name": "ddVotingRolesBitmap",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint256",
+                "name": "ddCreatorRolesBitmap",
+                "type": "uint256"
+              }
+            ],
+            "internalType": "struct OrgDeployer.RoleAssignments",
+            "name": "roleAssignments",
+            "type": "tuple"
+          },
+          {
+            "internalType": "uint256",
+            "name": "metadataAdminRoleIndex",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bool",
+            "name": "passkeyEnabled",
+            "type": "bool"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bool",
+                "name": "enabled",
+                "type": "bool"
+              }
+            ],
+            "internalType": "struct ModulesFactory.EducationHubConfig",
+            "name": "educationHubConfig",
+            "type": "tuple"
+          },
+          {
+            "components": [
+              {
+                "components": [
+                  {
+                    "internalType": "bytes",
+                    "name": "title",
+                    "type": "bytes"
+                  },
+                  {
+                    "internalType": "bytes32",
+                    "name": "metadataHash",
+                    "type": "bytes32"
+                  },
+                  {
+                    "internalType": "uint256",
+                    "name": "cap",
+                    "type": "uint256"
+                  },
+                  {
+                    "internalType": "address[]",
+                    "name": "managers",
+                    "type": "address[]"
+                  },
+                  {
+                    "internalType": "uint256[]",
+                    "name": "createHats",
+                    "type": "uint256[]"
+                  },
+                  {
+                    "internalType": "uint256[]",
+                    "name": "claimHats",
+                    "type": "uint256[]"
+                  },
+                  {
+                    "internalType": "uint256[]",
+                    "name": "reviewHats",
+                    "type": "uint256[]"
+                  },
+                  {
+                    "internalType": "uint256[]",
+                    "name": "assignHats",
+                    "type": "uint256[]"
+                  },
+                  {
+                    "internalType": "address[]",
+                    "name": "bountyTokens",
+                    "type": "address[]"
+                  },
+                  {
+                    "internalType": "uint256[]",
+                    "name": "bountyCaps",
+                    "type": "uint256[]"
+                  }
+                ],
+                "internalType": "struct ITaskManagerBootstrap.BootstrapProjectConfig[]",
+                "name": "projects",
+                "type": "tuple[]"
+              },
+              {
+                "components": [
+                  {
+                    "internalType": "uint8",
+                    "name": "projectIndex",
+                    "type": "uint8"
+                  },
+                  {
+                    "internalType": "uint256",
+                    "name": "payout",
+                    "type": "uint256"
+                  },
+                  {
+                    "internalType": "bytes",
+                    "name": "title",
+                    "type": "bytes"
+                  },
+                  {
+                    "internalType": "bytes32",
+                    "name": "metadataHash",
+                    "type": "bytes32"
+                  },
+                  {
+                    "internalType": "address",
+                    "name": "bountyToken",
+                    "type": "address"
+                  },
+                  {
+                    "internalType": "uint256",
+                    "name": "bountyPayout",
+                    "type": "uint256"
+                  },
+                  {
+                    "internalType": "bool",
+                    "name": "requiresApplication",
+                    "type": "bool"
+                  }
+                ],
+                "internalType": "struct ITaskManagerBootstrap.BootstrapTaskConfig[]",
+                "name": "tasks",
+                "type": "tuple[]"
+              }
+            ],
+            "internalType": "struct OrgDeployer.BootstrapConfig",
+            "name": "bootstrap",
+            "type": "tuple"
+          },
+          {
+            "components": [
+              {
+                "internalType": "uint256",
+                "name": "operatorRoleIndex",
+                "type": "uint256"
+              },
+              {
+                "internalType": "bool",
+                "name": "autoWhitelistContracts",
+                "type": "bool"
+              },
+              {
+                "internalType": "uint256",
+                "name": "maxFeePerGas",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint256",
+                "name": "maxPriorityFeePerGas",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint32",
+                "name": "maxCallGas",
+                "type": "uint32"
+              },
+              {
+                "internalType": "uint32",
+                "name": "maxVerificationGas",
+                "type": "uint32"
+              },
+              {
+                "internalType": "uint32",
+                "name": "maxPreVerificationGas",
+                "type": "uint32"
+              },
+              {
+                "internalType": "uint128",
+                "name": "defaultBudgetCapPerEpoch",
+                "type": "uint128"
+              },
+              {
+                "internalType": "uint32",
+                "name": "defaultBudgetEpochLen",
+                "type": "uint32"
+              }
+            ],
+            "internalType": "struct OrgDeployer.PaymasterConfig",
+            "name": "paymasterConfig",
+            "type": "tuple"
+          },
+          {
+            "components": [
+              {
+                "internalType": "uint256[]",
+                "name": "roleIndices",
+                "type": "uint256[]"
+              },
+              {
+                "internalType": "uint8[]",
+                "name": "masks",
+                "type": "uint8[]"
+              }
+            ],
+            "internalType": "struct OrgDeployer.TaskManagerPermConfig",
+            "name": "taskManagerPerms",
+            "type": "tuple"
+          },
+          {
+            "internalType": "uint32",
+            "name": "hybridQuorum",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "ddQuorum",
+            "type": "uint32"
+          },
+          {
+            "internalType": "string",
+            "name": "tokenName",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "tokenSymbol",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct OrgDeployer.DeploymentParams",
+        "name": "params",
+        "type": "tuple"
+      },
+      {
+        "components": [
+          {
+            "internalType": "bool",
+            "name": "enabled",
+            "type": "bool"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "initialRoot",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "initialCid",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct ModulesFactory.ZkEmailConfig",
+        "name": "zkConfig",
+        "type": "tuple"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint256",
+            "name": "epochCap",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "delegatedAwardCap",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint128",
+            "name": "creatorRewardCap",
+            "type": "uint128"
+          }
+        ],
+        "internalType": "struct OrgDeployer.IssuancePolicy",
+        "name": "policy",
+        "type": "tuple"
+      }
+    ],
+    "name": "deployFullOrgWithIssuanceLimits",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "address",
+            "name": "hybridVoting",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "directDemocracyVoting",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "executor",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "quickJoin",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "participationToken",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "taskManager",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "educationHub",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "paymentManager",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "membershipAuthority",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "zkEmailInvites",
+            "type": "address"
+          }
+        ],
+        "internalType": "struct OrgDeployer.DeploymentResult",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "stateMutability": "payable",
+    "type": "function"
   }
 ]

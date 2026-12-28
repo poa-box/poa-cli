@@ -1352,6 +1352,84 @@ export const ParticipationTokenAbi = [
     "type": "error",
     "name": "ZeroAddress",
     "inputs": []
+  },
+  {
+    "inputs": [],
+    "name": "IssuanceLimitExceeded",
+    "type": "error"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "epochCap",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "delegatedAwardCap",
+        "type": "uint256"
+      }
+    ],
+    "name": "IssuanceLimitsSet",
+    "type": "event"
+  },
+  {
+    "inputs": [],
+    "name": "ISSUANCE_PERIOD",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "issuanceLimits",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "epochCap",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maxDelegatedAward",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "used",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "epochCap",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "delegatedAwardCap",
+        "type": "uint256"
+      }
+    ],
+    "name": "setIssuanceLimits",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
   }
 ] as const;
 

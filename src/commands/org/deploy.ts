@@ -15,7 +15,7 @@ import type { InfrastructureAddresses } from '../../queries/infrastructure';
 import { CliError } from '../../lib/errors';
 import { EXIT } from '../../lib/exit-codes';
 import * as output from '../../lib/output';
-import { buildDeploymentParams, deriveOrgId, signRegisterAccount, validateOrgDeployConfig, buildDeployFullOrg, buildDeployFullOrgWithZkEmail, DEPLOY_FULL_ORG_GAS_LIMIT, type PreparedZkEmailDeployConfig } from '@poa-box/core/tx/org';
+import { buildDeploymentParams, deriveOrgId, signRegisterAccount, validateOrgDeployConfig, buildDeployFullOrg, buildDeployFullOrgWithZkEmail, verifyOrgDeploymentCapability, DEPLOY_FULL_ORG_GAS_LIMIT, type PreparedZkEmailDeployConfig } from '@poa-box/core/tx/org';
 import { requireSupportedDeployerVersion, requireDeploymentModuleAddresses } from '@poa-box/core/deployment/policy';
 import type { OrgDeployConfig } from '@poa-box/core/tx/org';
 import { buildOrgDeployMetadata, serializeOrgMetadata } from '@poa-box/core/metadata/org';
@@ -64,8 +64,8 @@ export const deployHandler = {
         throw new CliError('Email deploy configuration must be a prepared JSON object', EXIT.USAGE);
       }
       const buildIntent = (orgDeployerAddress: string, deployParams: unknown[]) => zkConfig
-        ? buildDeployFullOrgWithZkEmail({ orgDeployerAddress, deployParams, zkConfig, orgId, orgName: config.orgName })
-        : buildDeployFullOrg({ orgDeployerAddress, deployParams, orgId, orgName: config.orgName });
+        ? buildDeployFullOrgWithZkEmail({ orgDeployerAddress, deployParams, zkConfig, issuanceLimits: config.issuanceLimits, orgId, orgName: config.orgName })
+        : buildDeployFullOrg({ orgDeployerAddress, deployParams, issuanceLimits: config.issuanceLimits, orgId, orgName: config.orgName });
       const preview = buildIntent(ethers.constants.AddressZero, buildDeploymentParams(config, placeholders));
       iface.encodeFunctionData(preview.method, preview.args);
       const txValue = config.paymaster?.funding ? ethers.utils.parseEther(config.paymaster.funding) : undefined;
@@ -75,7 +75,7 @@ export const deployHandler = {
       const ctx = argv.dryRun && argv.deployer ? null : await getWriteContext(argv, { needsOrg: false });
       const address = argv.deployer || ctx!.address;
       if (address === ethers.constants.AddressZero) throw new CliError('Deployer address must be nonzero', EXIT.USAGE);
-      const chainId = ctx?.chainId ?? argv.chain ?? 100;
+      const chainId = ctx?.chainId ?? argv.chain ?? (process.env.POP_DEFAULT_CHAIN ? Number(process.env.POP_DEFAULT_CHAIN) : 100);
       const infra = await query<InfrastructureAddresses>(FETCH_INFRASTRUCTURE_ADDRESSES, {}, chainId);
       const orgDeployerAddr = infra.poaManagerContracts?.[0]?.orgDeployerProxy;
       const registryAddr = infra.poaManagerContracts?.[0]?.globalAccountRegistryProxy;
@@ -91,12 +91,17 @@ export const deployHandler = {
           calldata: iface.encodeFunctionData(intent.method, intent.args), value: txValue?.toString() ?? '0',
           metadata, deployerUsername, requiresRegistrationSignature: true,
           bootstrap: config.bootstrap ?? { projects: [], tasks: [] }, zkEmail: zkConfig ?? null,
+          issuanceLimits: config.issuanceLimits ?? null,
           deployerCompatibility: 'unverified unsigned preview',
           note: 'Preview uses zero metadata hash and skips registration. Execution pins metadata and signs registration before gas estimation.',
         });
         return;
       }
       requireSupportedDeployerVersion(await createReadContract(orgDeployerAddr, 'OrgDeployerNew', ctx!.provider).VERSION());
+      if (config.autoUpgrade === false || config.issuanceLimits !== undefined) {
+        const params = buildDeploymentParams(config, { ...placeholders, registryAddr, deployerAddress: address });
+        await verifyOrgDeploymentCapability(ctx!.provider, config, buildIntent(orgDeployerAddr, params), address, txValue);
+      }
       spin.stop();
       await confirmWrite(argv, {
         org: config.orgName, orgId, chain: ctx!.networkName, deployer: `${address} (@${deployerUsername})`,
@@ -107,6 +112,7 @@ export const deployHandler = {
         autoUpgrade: String(config.autoUpgrade ?? true),
         bootstrapProjects: config.bootstrap?.projects.length, bootstrapTasks: config.bootstrap?.tasks.length,
         email: zkConfig ? (zkConfig.enabled ? 'enabled' : 'disabled') : undefined,
+        issuanceLimits: config.issuanceLimits === undefined ? 'Not specified; #194 defaults to zero until governance sets limits' : JSON.stringify(config.issuanceLimits),
       }, { destructive: true, actionLabel: 'About to DEPLOY a new organization' });
       // Only an actual, confirmed execution publishes metadata and signs account registration.
       const metaCid = await pinJson(serializeOrgMetadata(metadata));

@@ -905,7 +905,7 @@
         },
         "cap": {
           "type": "string",
-          "description": "PT cap (0 = unlimited)",
+          "description": "PT cap (0 = approved unlimited for budget authority, otherwise unfunded)",
           "default": "0"
         },
         "description": {
@@ -937,7 +937,7 @@
       "options": {
         "cap": {
           "type": "string",
-          "description": "PT budget cap (0 = unlimited)",
+          "description": "PT budget cap (0 = unlimited after governance budget approval)",
           "default": "0"
         },
         "description": {
@@ -948,6 +948,10 @@
           "type": "number",
           "description": "Vote duration in minutes (default 24h)",
           "default": 1440
+        },
+        "expected-project-id": {
+          "type": "string",
+          "description": "Optional exact decimal ID expected from createProject (otherwise read-only simulated). Concurrent project creation makes the old proposal revert safely."
         },
         "managers": {
           "type": "string",
@@ -5016,7 +5020,22 @@
       "destructive": false,
       "sideEffects": [],
       "positionals": [],
-      "options": {}
+      "options": {
+        "expected-address": {
+          "type": "string",
+          "description": "Verify the active signer or observer is this address (independent of --address)"
+        },
+        "require-signer": {
+          "type": "boolean",
+          "description": "Fail if a signing key is missing or POP_READONLY is enabled",
+          "default": false
+        },
+        "strict": {
+          "type": "boolean",
+          "description": "Exit nonzero on failed checks even with --json; require a configured chain, RPC and subgraph",
+          "default": false
+        }
+      }
     },
     {
       "name": "cashout payload",
@@ -5375,9 +5394,13 @@
           "type": "number",
           "description": "Chain ID to configure (100 Gnosis, 42161 Arbitrum, 11155111 Sepolia, 84532 Base Sepolia)"
         },
+        "env-file": {
+          "type": "string",
+          "description": "Legacy alias for --profile-file"
+        },
         "file": {
           "type": "string",
-          "description": "Write to this exact path (testing)"
+          "description": "Write to this exact path (legacy alias)"
         },
         "force": {
           "type": "boolean",
@@ -5397,6 +5420,15 @@
         "org": {
           "type": "string",
           "description": "Default org name or hex ID (POP_DEFAULT_ORG)"
+        },
+        "profile-file": {
+          "type": "string",
+          "description": "Write a separate wallet profile at this path"
+        },
+        "show-mnemonic": {
+          "type": "boolean",
+          "description": "Print recovery mnemonic for generated wallet; use --no-show-mnemonic for automation (private key stays in protected file)",
+          "default": true
         }
       }
     }
