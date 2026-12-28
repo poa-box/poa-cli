@@ -392,8 +392,14 @@
     "buildBootstrapConfig",
     "validateBootstrapConfig"
   ],
+  "deployment/genesis-preflight": [
+    "GenesisDeploymentReadiness",
+    "inspectGenesisDeployment",
+    "requireUnchangedGenesisDeployment"
+  ],
   "deployment/index": [
     "* (./bootstrap)",
+    "* (./genesis-preflight)",
     "* (./policy)"
   ],
   "deployment/policy": [
@@ -1836,7 +1842,8 @@
     "setMetadataAdminTitle",
     "signRegisterAccount",
     "updateOrgMetaIntent",
-    "validateOrgDeployConfig"
+    "validateOrgDeployConfig",
+    "verifyOrgDeploymentCapability"
   ],
   "tx/paymaster": [
     "AdminCallRegisterArgs",
@@ -1873,7 +1880,8 @@
     "encodeProjectStruct",
     "encodeProjectStructRaw",
     "proposeProjectIntent",
-    "requireProjectCapRaw"
+    "requireProjectCapRaw",
+    "resolveCheckedProjectId"
   ],
   "tx/task": [
     "ApplyForTaskArgs",

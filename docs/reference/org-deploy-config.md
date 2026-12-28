@@ -176,7 +176,7 @@ a documented default.
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `orgName` | string | **yes** | — | Display name. Also derives the on-chain `orgId` = `keccak256(name.toLowerCase().replace(/\s+/g,'-'))`. |
-| `deployerUsername` | string | no | normalized `orgName` | Username registered for the deployer during deploy (EIP-712 signed, not a separate tx). |
+| `deployerUsername` | string | no | existing founder username, otherwise normalized `orgName` | Existing exact name is reused without a registration signature; explicit conflicting or taken names fail preflight. Fresh target-chain registration accepts 1–64 ASCII letters/digits/underscore/hyphen and is EIP-712 signed inside deployment, not a separate tx. |
 | `description` | string | no | `""` | Org description; pinned to IPFS as part of the metadata blob. |
 | `links` | `{name,url}[]` | no | `[]` | Social/website links; each gets an `index` and is pinned with the metadata. |
 | `autoUpgrade` | boolean | no | `true` | If true, org module proxies follow the protocol's `SwitchableBeacon` and pick up new implementations automatically. If false, beacons are pinned to the deploy-time implementation. See `pop org status` for the live per-module view. |

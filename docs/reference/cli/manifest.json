@@ -1139,6 +1139,10 @@
           "type": "string",
           "description": "Public deployer address for an unsigned dry run (no private key needed)"
         },
+        "verify-preflight": {
+          "type": "boolean",
+          "description": "With --dry-run --deployer, explicitly verify actual RPC infrastructure, unused org ID and founder registration; no pin/sign/send"
+        },
         "zk-email-config": {
           "type": "string",
           "description": "Prepared email deployment JSON: enabled, initialRoot, initialCid (bytes32). Zero root/CID leaves enabled email dormant."

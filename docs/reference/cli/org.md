@@ -91,6 +91,7 @@ pop org deploy [flags]
 | --- | --- | --- | --- | --- |
 | `--config` | string | yes | - | Path to native authority org deploy config JSON file |
 | `--deployer` | string | no | - | Public deployer address for an unsigned dry run (no private key needed) |
+| `--verify-preflight` | boolean | no | - | With --dry-run --deployer, explicitly verify actual RPC infrastructure, unused org ID and founder registration; no pin/sign/send |
 | `--zk-email-config` | string | no | - | Prepared email deployment JSON: enabled, initialRoot, initialCid (bytes32). Zero root/CID leaves enabled email dormant. |
 
 ## pop org deploy-config
