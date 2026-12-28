@@ -180,9 +180,12 @@ export async function exportState(dir,file) {
     assert(!fs.existsSync(file),'Export destination already exists');
     const evidencePath=path.join(dir,'local-chain-evidence.json');
     const chainEvidence=fs.existsSync(evidencePath)?verifyChainEvidence(readJson(evidencePath),cp):null;
+    const livePath=path.join(dir,'live-chain-evidence.json');
+    const liveChainEvidence=fs.existsSync(livePath)?verifyChainEvidence(readJson(livePath),cp):null;
+    assert(!(chainEvidence&&liveChainEvidence),'Cannot export mixed local and live evidence');
     // Preserve the exact transaction/receipt prefix and any uncertain local
     // action. Omitting it would silently replay transactions after migration.
-    const body={version:VERSION,checkpoint:cp,stopped:isStopped(dir),chainEvidence};
+    const body={version:VERSION,checkpoint:cp,stopped:isStopped(dir),chainEvidence,...(liveChainEvidence?{liveChainEvidence}:{})};
     // Exclusive destination for portable export, no clobber and no secret files.
     const fd=fs.openSync(file,'wx',0o600);
     try { fs.writeFileSync(fd,JSON.stringify({...body,checksum:digest(body)},null,2)+'\n'); fs.fsyncSync(fd); }
@@ -193,14 +196,17 @@ export async function exportState(dir,file) {
 }
 export function importState(file,dir,replay) {
   const env=readJson(file);
-  exactKeys(env,['version','checkpoint','stopped','chainEvidence','checksum'],'export');
+  exactKeys(env,['version','checkpoint','stopped','chainEvidence','checksum',...(Object.hasOwn(env,'liveChainEvidence')?['liveChainEvidence']:[])],'export');
   const {checksum,...body}=env;
   assert(env.version===VERSION && typeof env.stopped==='boolean' && checksum===digest(body),'Portable checkpoint integrity failure');
   const cp=verifyCheckpoint(env.checkpoint); replay(cp);
   const evidence=verifyChainEvidence(env.chainEvidence,cp);
+  const live=Object.hasOwn(env,'liveChainEvidence')?verifyChainEvidence(env.liveChainEvidence,cp):null;
+  assert(!(evidence&&live),'Cannot import mixed local and live evidence');
   fs.mkdirSync(dir,{mode:0o700});
   if(env.stopped) fs.writeFileSync(path.join(dir,'STOP'),'Imported owner stop.\n',{mode:0o600,flag:'wx'});
   if(evidence)writeAtomic(path.join(dir,'local-chain-evidence.json'),evidence);
+  if(live)writeAtomic(path.join(dir,'live-chain-evidence.json'),live);
   writeAtomic(path.join(dir,'checkpoint.json'),cp);
   return cp;
 }

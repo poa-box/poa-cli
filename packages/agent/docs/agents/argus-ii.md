@@ -325,7 +325,9 @@ actual confirmed protocol state, with no unresolved action. The engine will not
 produce a new decision otherwise. Use the same outer coordinator and per-dispatch
 locks. The local Anvil implementation demonstrates this contract.
 
-A production transport is **not included or validated**. Before one is activated:
+A separate [experimental owner-only live transport](../argus2-live.md) is now
+included but **has not been validated against production or authorized to run**.
+The ordinary rehearsal CLI above cannot use it. Before activation:
 
 1. Independently confirm the actual deployed authority-ready POP contract versions
    and Executor checked-call support, PT issuance limits, org configuration and exactly
@@ -349,7 +351,9 @@ A production transport is **not included or validated**. Before one is activated
 The later research areas (inference procurement, recovery without a single host, external
 revenue, operational independence) are research subjects. This runner does not perform
 real compute purchases, market outreach, funding, self-activation, persistence past
-owner stop, external credential access, contract deployment or financial execution.
+owner stop, external credential acquisition, contract deployment or financial execution.
+The separately reviewed live transport can spend only its explicitly approved bounded
+Gnosis gas and fixed research participation awards; it is not economic independence.
 
 ## Run tests
 

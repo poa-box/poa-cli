@@ -1,5 +1,7 @@
 // Only one process owns a rehearsal at a time. Inference is reserved BEFORE
 // dispatch. An uncertain response is never retried automatically.
+import fs from 'node:fs';
+import path from 'node:path';
 import { appendEvent, isStopped, loadState,saveState,withLock } from './state.mjs';
 import { apply,buildRequest,nextAction,replay,requestIdFor,validateResult,validateUsage } from './cooperative.mjs';
 
@@ -11,6 +13,7 @@ export async function run(dir,provider,{steps=8,wallBudgetMs,coordinatorToken}={
   if(!Number.isSafeInteger(steps)||steps<1||steps>160)throw new Error('Steps must be 1–160');
   if(wallBudgetMs!==undefined&&(!Number.isSafeInteger(wallBudgetMs)||wallBudgetMs<1))throw new Error('Invalid remaining wall budget');
   return withLock(dir,async()=>{
+    if(fs.existsSync(path.join(dir,'live-chain-evidence.json'))&&!coordinatorToken)throw new Error('Live-bound state requires verified cooperative transport; no standalone inference');
     let cp=loadState(dir);let s=replay(cp);
     const wall=Math.min(wallBudgetMs??Infinity,cp.config.limits.maxWallMs);
     const started=Date.now();let done=0;
