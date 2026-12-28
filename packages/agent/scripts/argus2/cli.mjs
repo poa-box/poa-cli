@@ -10,7 +10,7 @@ import { FixtureProvider,LocalHttpProvider } from './providers.mjs';
 import { RemoteHttpProvider } from './providers-remote.mjs';
 import { planPoa,discoverCapabilities,auditPlan } from './poa-plan.mjs';
 
-const HELP=`Argus II — bounded research cooperative (no live chain; optional hosted inference may incur charges)
+const HELP=`Argus II — bounded research rehearsal (this command has no live chain; optional hosted inference may incur charges)
 
   init --state DIR [--org NAME] [--members 3..5] [--config FILE]
   run --state DIR [--steps N] [--provider fixture|local-http|remote-http] [--endpoint URL --model NAME]
@@ -36,7 +36,9 @@ per-invocation opt-in to external research data transfer and possible charges.
 Do not use subscription sessions or existing API credentials implicitly.
 chain-replay is optional and only works with an independently provisioned,
 scope-verified fresh Anvil chain 31337. It executes only the rehearsal's fixed
-Poa lifecycle and verifies actual receipts. No live-chain adapter is included.`;
+Poa lifecycle and verifies actual receipts. The separate experimental owner
+command live-cli.mjs requires independently reviewed scope and explicit
+execution/gas authorization; it never runs through this rehearsal command.`;
 function int(s,def,name){
   if(s===undefined)return def;
   if(!/^[0-9]+$/.test(s)||!Number.isSafeInteger(Number(s)))throw new Error('Invalid '+name);

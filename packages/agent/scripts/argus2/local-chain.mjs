@@ -356,6 +356,7 @@ export async function replayLocalChain(dir,fixture,{confirmLocalChain=false,adva
   requireOk(confirmLocalChain===true,'Explicit --confirm-local-chain is required');
   requireOk(Number.isSafeInteger(maxActions)&&maxActions>=1&&maxActions<=32,'Local replay max actions must be 1–32');
   return withLock(dir,async()=>{
+    requireOk(!fs.existsSync(path.join(dir,'live-chain-evidence.json')),'Live-bound state cannot be replayed on a local fixture');
     const cp=loadState(dir);replay(cp);const m=validateFixture(fixture,cp);
     const rpc=override??new LoopbackRpc(m.rpc,{deadline:Math.min(deadline,Date.now()+cp.config.limits.maxWallMs)});await preflightLocal(rpc,m);
     const file=path.join(dir,'local-chain-evidence.json');

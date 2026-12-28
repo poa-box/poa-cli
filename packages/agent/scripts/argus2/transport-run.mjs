@@ -21,13 +21,14 @@ function hasExactVerifiedPrefix(cp,evidence){
  * scope validation, output publication policy, exact transaction recovery,
  * zero external spend by default, and owner STOP before any dispatch.
  */
-export async function runCooperativeWithTransport(dir,provider,transport,{steps=8}={}){
+export async function runCooperativeWithTransport(dir,provider,transport,{steps=8,ownerDeadline=Infinity}={}){
   if(!transport||typeof transport.syncPrefix!=='function'||typeof transport.kind!=='string')throw new Error('Explicit vetted transport required');
+  if(ownerDeadline!==Infinity&&(!Number.isSafeInteger(ownerDeadline)||ownerDeadline<=Date.now()))throw new Error('Owner transport deadline is invalid or expired');
   if(!Number.isSafeInteger(steps)||steps<1||steps>32)throw new Error('Transport steps must be 1–32');
   return withCoordinatorLock(dir,async coordinatorToken=>{
   let count=0;
   const begin=Date.now(), initial=loadState(dir), maxWall=initial.config.limits.maxWallMs;
-  const deadline=begin+maxWall;
+  const deadline=Math.min(begin+maxWall,ownerDeadline);
   while(count<steps&&Date.now()<deadline&&!isStopped(dir)){
     const prefix=await transport.syncPrefix(dir,{maxActions:1,deadline,coordinatorToken});
     if(prefix.status==='partial'){count++;continue;}
