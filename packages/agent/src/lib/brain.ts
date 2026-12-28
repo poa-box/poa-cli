@@ -17,9 +17,8 @@
  * CRDT/Automerge/gossipsub layers come in subsequent steps.
  */
 
-import { homedir } from 'os';
 import { join } from 'path';
-import { getRepoBrainRoot } from './brain-paths';
+import { getRepoBrainRoot, resolveAgentBrainHome } from './brain-paths';
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'fs';
 import {
   signBrainChange,
@@ -35,8 +34,8 @@ import {
  * One directory per agent. Survives heartbeat cycles, not in git.
  */
 export function getBrainHome(): string {
-  const home = process.env.POP_BRAIN_HOME || join(homedir(), '.pop-agent', 'brain');
-  if (!existsSync(home)) mkdirSync(home, { recursive: true });
+  const home = resolveAgentBrainHome();
+  if (!existsSync(home)) mkdirSync(home, { recursive: true, mode: 0o700 });
   return home;
 }
 
