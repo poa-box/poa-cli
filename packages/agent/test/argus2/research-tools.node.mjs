@@ -15,8 +15,12 @@ const cli = fileURLToPath(new URL('../../scripts/argus2/research-tools-cli.mjs',
 const example = name => JSON.parse(readFileSync(new URL('../../../../examples/argus2/research-experiments/' + name + '.json', import.meta.url)));
 const cost = () => example('inference-cost-synthetic');
 const ballots = () => example('ballot-rules-synthetic');
+// These calculations are offline. Disable ambient proxy initialization for this
+// subprocess only so Node 22's proxy warning cannot masquerade as CLI output.
+// Separate transport tests still exercise NODE_USE_ENV_PROXY=1.
 const runCli = (input, args = []) => spawnSync(process.execPath, [cli, ...args],
-  { input, encoding: 'utf8', timeout: 4000, maxBuffer: 128 * 1024 });
+  { input, encoding: 'utf8', timeout: 4000, maxBuffer: 128 * 1024,
+    env: { ...process.env, NODE_USE_ENV_PROXY: '0' } });
 const reverseObjects = value => Array.isArray(value) ? value.map(reverseObjects) :
   value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).reverse().map(([k,v]) => [k,reverseObjects(v)])) : value;
 
