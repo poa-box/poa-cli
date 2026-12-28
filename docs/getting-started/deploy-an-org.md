@@ -28,9 +28,11 @@ produces, so your org renders correctly in the UI.
 ## Prerequisites
 
 - The [CLI installed and configured](quickstart.md#install) (`pop init` done).
-- Your deployer wallet funded with native gas on the target chain (Gnosis `100`
-  or Arbitrum `42161` for mainnet; ~0.5 xDAI is comfortable).
-- A username for yourself (you can register it after deploy).
+- Your existing deployer wallet funded with native gas on the selected chain
+  (Gnosis `100` or Arbitrum `42161` for mainnet). Check the actual balance,
+  gas and any explicit paymaster-funding value before approving deployment.
+- A founder username on the target chain, or an available name to register in
+  the deployment transaction. The existing wallet's canonical name can be reused.
 
 ---
 
@@ -104,22 +106,67 @@ is the **support percentage** a winning option needs — this is separate from
 
 ## Step 2 — Deploy
 
-Point `pop org deploy` at your config. Add `--dry-run` first to simulate and
-catch config errors before spending gas:
+Point `pop org deploy` at your config. The ordinary unsigned preview validates
+the configuration and prepares placeholder calldata; it does not establish
+the availability of the name, founder account or live deployment capability:
 
 ```bash
 pop org deploy --config org-deploy-config.json --dry-run --deployer 0xYourAddress
 ```
 
-The preview publishes no metadata, signs no registration, and sends no transaction. Its zero metadata hash and omitted registration are placeholders; final execution gas is estimated during the real run.
+The preview publishes no metadata, signs no registration, and sends no
+transaction. Its zero metadata hash and omitted registration are placeholders.
 
-When it looks right, deploy for real:
+Before authorizing a live deployment, run the explicit read-only preflight
+with your existing **public** wallet address and intended chain:
+
+```bash
+POP_READONLY=1 pop org deploy --config org-deploy-config.json --chain 100 \
+  --dry-run --deployer 0xYourAddress --verify-preflight --json
+```
+
+This uses the selected RPC and indexed infrastructure, compares actual
+PoaManager roots, proxy beacon slots, active implementations, serving factories, deployment
+registry/manager/paymaster pointers and registry ownership, then checks the
+normalized organization ID and founder registration on that chain. It
+returns whether a signature would be needed for an available new username
+or whether the wallet already owns the requested name. It also executes an
+unsigned genesis `eth_call` at the deployment gas cap, requiring the core module
+return values without registration or metadata publication. This is ephemeral
+simulation, not a deployed organization, signed registration check or a guarantee
+of future inclusion. If the provider cannot serve the required read/simulation,
+use a healthy RPC and retry the preview; no publication or signature occurs. On the two production
+chains, reviewed infrastructure addresses are pinned; a custom RPC cannot
+silently redirect a deployment. The mandatory chain/identity checks cannot
+be skipped with `--no-preflight` (that only skips optional gas checks).
+
+If the founder has an existing name, explicitly supplying a different name
+is rejected rather than silently ignored by the factory. Omit
+`deployerUsername` or use the existing name (case-insensitively). If unregistered,
+the requested/default name must be available and contain 1–64 ASCII letters,
+digits, underscores or hyphens according to the current registry validation.
+The organization name's normalized ID must also be unused, including any
+existing bootstrap record.
+
+Only when the verified state is correct and you approve the native gas,
+any funding value and public metadata publication, deploy for real:
 
 ```bash
 pop org deploy --config org-deploy-config.json --chain 100
 ```
 
-Deployment takes a couple of minutes and emits the org ID and explorer links.
+The actual command rechecks the approved infrastructure and founder state and
+repeats the unsigned genesis simulation before publishing and again afterward,
+before signing any fresh registration.
+Existing verified usernames require no EIP-712 signature. Deployment uses the
+founder's native gas, never a prior organization's inherited sponsorship.
+If a transaction fails after metadata publication, the public CID is reported;
+inspect the saved submission and recover before retrying. Preflight is not
+atomic with inclusion: the current factory may still observe a concurrent
+username change, so founder username readback readiness is explicitly reported.
+A verified receipt remains a deployment even if a later identity readback is
+unavailable.
+
 Expected (abridged):
 
 ```text
@@ -128,14 +175,11 @@ Expected (abridged):
   Explorer: https://gnosisscan.io/tx/0x...
 ```
 
-Save the org ID as your default so you can drop `--org` from here on:
-
-```bash
-pop init --org "My DAO" --chain 100 --force
-```
-
-(Or add `POP_DEFAULT_ORG=My DAO` to your `.env` by hand — see
-[configuration.md](configuration.md).)
+Save the org ID as your default so you can drop `--org` from here on. Edit
+only `POP_DEFAULT_ORG` in the existing private profile (see
+[configuration.md](configuration.md)); preserve the wallet key, bound address
+and selected chain. **Do not rerun wallet initialization with `--force` to
+change the org**; that may overwrite the identity you just deployed with.
 
 ---
 
@@ -150,11 +194,14 @@ pop org roles
 `org roles` lists each role with its **subject ID** and vouch requirements — you'll
 need those subject IDs to onboard people and grant permissions.
 
-Register your own username if you haven't:
-
-```bash
-pop user register --username founder
-```
+Check the deployment's `founderUsernameReadiness` and confirm the expected
+founder identity and membership. The deployment registers a fresh username on
+the **target chain** in the same transaction; do not blindly repeat
+registration. The separate Arbitrum home-chain profile may still be absent if
+the organization lives on Gnosis. Use the reviewed agent lifecycle (see
+[agent setup](../../packages/agent/docs/agents/running-an-agent.md)) or an
+explicitly chain-bound user registration if that separate home identity is
+needed.
 
 ---
 

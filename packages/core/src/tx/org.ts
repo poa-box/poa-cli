@@ -22,7 +22,8 @@ import { IpfsError } from '../errors';
 import { requireRawUint, type RawUintInput } from '../amounts';
 import { metadataPointerToBytes32, bytes32ToCidV0 } from '../encoding/cid';
 import { buildBootstrapConfig, validateBootstrapConfig, type BootstrapConfigInput } from '../deployment/bootstrap';
-import { requireSupportedDeployerVersion } from '../deployment/policy';
+import { requireDeploymentModuleAddresses } from '../deployment/policy';
+import { inspectGenesisDeployment, requireUnchangedGenesisDeployment } from '../deployment/genesis-preflight';
 import { EXIT } from '../exit-codes';
 import { getImplementation } from '../version';
 import { resolveOrgId, resolveOrgModules } from '../reads/resolve';
@@ -188,6 +189,10 @@ export function validateOrgDeployConfig(config: OrgDeployConfig): void {
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > max) invalid(label + ' must be an integer between 0 and ' + max);
   };
   if (!config?.orgName?.trim()) invalid('orgName is required');
+  if (config.deployerUsername !== undefined && config.deployerUsername !== ''
+      && (typeof config.deployerUsername !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(config.deployerUsername))) {
+    invalid('deployerUsername must contain 1–64 ASCII letters, digits, underscores or hyphens');
+  }
   buildOrgDeployMetadata({ description: config.description, links: config.links, ...config.metadata });
   if (!Array.isArray(config.roles) || config.roles.length < 1 || config.roles.length > 16) invalid('roles must contain 1–16 authority roles');
   if (!config.hybridVoting || !Array.isArray(config.hybridVoting.classes) || !config.hybridVoting.classes.length) invalid('hybridVoting.classes is required');
@@ -313,6 +318,8 @@ export function deriveOrgId(orgName: string): { orgId: string; normalizedName: s
  * typed data (Wallet and JsonRpcSigner both satisfy it).
  */
 export interface RegisterAccountSigner {
+  /** Optional structural identity check for actual wallet adapters. */
+  getAddress?(): Promise<string>;
   _signTypedData(
     domain: Record<string, unknown>,
     types: Record<string, Array<{ name: string; type: string }>>,
@@ -643,30 +650,34 @@ export interface DeployFullOrgParams {
   zkConfig?: PreparedZkEmailDeployConfig;
 }
 
-/** Probe an unsigned static or issuance-limited genesis before publishing metadata
+/** Probe an unsigned genesis (static/issuance by default, explicit mirror when requested) before publishing metadata
  * or signing account registration. Active deployments can share VERSION values
  * but have incompatible OrgRegistry roots or OrgDeployer implementations.
  * This is a read-only capability check, not a final signed deployment estimate.
  */
 export async function verifyOrgDeploymentCapability(
   provider: ethers.providers.Provider, config: OrgDeployConfig, preview: TxIntent,
-  from: string, value?: ethers.BigNumberish,
+  from: string, value?: ethers.BigNumberish, options:{simulateMirror?:boolean}={},
 ): Promise<void> {
-  if (config.autoUpgrade !== false && config.issuanceLimits === undefined) return;
+  if (!options.simulateMirror && config.autoUpgrade !== false && config.issuanceLimits === undefined) return;
   const iface = new ethers.utils.Interface(preview.abi);
-  if (config.issuanceLimits !== undefined) {
-    const implementation = await getImplementation(provider, preview.to);
-    const code = await provider.getCode(implementation);
-    if (!code.toLowerCase().includes(iface.getSighash('deployFullOrgWithIssuanceLimits').slice(2).toLowerCase())) {
-      throw new CliError('Selected OrgDeployer does not expose the issuance-limited deploy entrypoint. Review its deployed implementation before publishing/signing.', EXIT.PRECONDITION);
-    }
-  }
   try {
-    const returned = await provider.call({ from, to: preview.to, data: iface.encodeFunctionData(preview.method, preview.args), value: value ?? 0 });
+    if (config.issuanceLimits !== undefined) {
+      const implementation = await getImplementation(provider, preview.to);
+      const code = await provider.getCode(implementation);
+      if (!code.toLowerCase().includes(iface.getSighash('deployFullOrgWithIssuanceLimits').slice(2).toLowerCase())) {
+        throw new CliError('Selected OrgDeployer does not expose the issuance-limited deploy entrypoint. Review its deployed implementation before publishing/signing.', EXIT.PRECONDITION);
+      }
+    }
+    const returned = await provider.call({ from, to: preview.to, data: iface.encodeFunctionData(preview.method, preview.args), value: value ?? 0, gasLimit:DEPLOY_FULL_ORG_GAS_LIMIT });
     // ethers v5 can return raw revert data instead of throwing on some RPCs.
     if (returned.toLowerCase().startsWith('0xbe9faef2')) throw { data: returned };
-    iface.decodeFunctionResult(preview.method, returned);
+    const [modules]=iface.decodeFunctionResult(preview.method,returned);
+    const required=['membershipAuthority','executor','hybridVoting','directDemocracyVoting','taskManager','participationToken','paymentManager','quickJoin'];
+    if(config.educationHub?.enabled!==false)required.push('educationHub');
+    requireDeploymentModuleAddresses(modules,required);
   } catch (err: any) {
+    if(err instanceof CliError)throw err;
     const revert = [err?.data, err?.error?.data, err?.error?.error?.data].find(data => typeof data === 'string' && data !== '0x');
     if (typeof revert === 'string' && revert.toLowerCase().startsWith('0xbe9faef2')) {
       throw new CliError('The selected OrgRegistry requires auto-upgrade (AutoUpgradeRequired). Static deployment is not supported by this active infrastructure. Review and select a compatible target; no automatic fallback.', EXIT.PRECONDITION);
@@ -678,11 +689,11 @@ export async function verifyOrgDeploymentCapability(
 /**
  * Resolved builder for `pop org deploy` — src/commands/org/deploy.ts.
  *
- * Performs the CLI's pre-steps in the same order: config validation,
- * infrastructure address resolution (orgDeployerProxy +
- * globalAccountRegistryProxy), org metadata pin, on-chain
- * UniversalAccountRegistry.nonces() read (requires ctx.provider), and the
- * EIP-712 RegisterAccount signature — then delegates to buildDeployFullOrg.
+ * Validate the target deployment, unused normalized ID and exact founder
+ * registration state before any metadata publication or signature. Only a
+ * fresh founder username requires an EIP-712 registration signature. This
+ * resolved builder is still side-effectful when metadata is not pre-pinned:
+ * the host must authorize publication and signing before calling it.
  */
 export async function deployFullOrgIntent(
   ctx: PopContext,
@@ -720,66 +731,61 @@ export async function deployFullOrgIntent(
   }
   if (ctx.ipfs?.readonly || ctx.env?.POP_READONLY === '1') throw new IpfsError('POP_READONLY=1 — refusing organization deployment preparation/signing.');
 
-  // Resolve infrastructure addresses
-  const infra = await ctx.client.query<InfrastructureAddresses>(
-    FETCH_INFRASTRUCTURE_ADDRESSES,
-    {},
-    ctx.chainId
-  );
-  const orgDeployerAddr = infra.poaManagerContracts?.[0]?.orgDeployerProxy;
-  const registryAddr = infra.poaManagerContracts?.[0]?.globalAccountRegistryProxy;
-  if (!orgDeployerAddr || !ethers.utils.isAddress(orgDeployerAddr) || orgDeployerAddr.toLowerCase() === ethers.constants.AddressZero) throw new CliError('Could not resolve OrgDeployer address', EXIT.INFRA);
-  if (!registryAddr || !ethers.utils.isAddress(registryAddr) || registryAddr.toLowerCase() === ethers.constants.AddressZero) throw new CliError('Could not resolve UniversalAccountRegistry address', EXIT.INFRA);
-  const deployerVersion = await createReadContract(orgDeployerAddr, 'OrgDeployerNew', ctx.provider).VERSION();
-  if (params.strictDeployerVersion) requireSupportedDeployerVersion(deployerVersion, { strict: true });
-  else requireAuthorityDeployerVersion(deployerVersion);
-
-  // Generate orgId: keccak256(orgName.toLowerCase().replace(/\s+/g, '-'))
+  // Resolve and verify real infrastructure and registry state before any
+  // publication or signature. The pure builders remain unsigned and offline.
+  const infra = await ctx.client.query<InfrastructureAddresses>(FETCH_INFRASTRUCTURE_ADDRESSES, {}, ctx.chainId);
   const { orgId, normalizedName } = deriveOrgId(config.orgName);
-  const deployerUsername = config.deployerUsername || normalizedName;
+  const check = {
+    provider:ctx.provider,chainId:ctx.chainId,infra,orgId,founder:params.deployerAddress,
+    requestedUsername:config.deployerUsername,fallbackUsername:normalizedName,
+    strictDeployerVersion:params.strictDeployerVersion,
+  };
+  const readiness=await inspectGenesisDeployment(check);
+  if(params.signer.getAddress){
+    let same=false;
+    try{same=ethers.utils.getAddress(await params.signer.getAddress())===readiness.founder;}catch{/* Never log transport/auth errors. */}
+    if(!same)throw new CliError('Founder registration signer does not match the selected wallet.',EXIT.PRECONDITION);
+  }
+  const { orgDeployer:orgDeployerAddr, accountRegistry:registryAddr } = readiness.infrastructure;
+  const deployerVersion=readiness.deployerVersion;
 
   // A new selector or static mode must be verified against actual active
   // infrastructure, not inferred from its VERSION or candidate ABI.
-  if (config.autoUpgrade === false || config.issuanceLimits !== undefined) {
-    const unsigned = buildDeploymentParams(config, { orgId,
-      metadataHash: ethers.constants.HashZero, registryAddr,
-      deployerAddress: params.deployerAddress, deployerUsername: '',
-      regDeadline: 0, regNonce: 0, regSignature: '0x' });
-    const unsignedArgs = { orgDeployerAddress: orgDeployerAddr, deployParams: unsigned, issuanceLimits: config.issuanceLimits };
-    const unsignedIntent = params.zkConfig ? buildDeployFullOrgWithZkEmail({ ...unsignedArgs, zkConfig: params.zkConfig }) : buildDeployFullOrg(unsignedArgs);
-    await verifyOrgDeploymentCapability(ctx.provider, config, unsignedIntent, params.deployerAddress,
-      config.paymaster?.funding ? ethers.utils.parseEther(config.paymaster.funding) : undefined);
-  }
+  const verifyCapability=async()=>{
+    const unsigned=buildDeploymentParams(config,{orgId,metadataHash:ethers.constants.HashZero,registryAddr,
+      deployerAddress:readiness.founder,deployerUsername:'',regDeadline:0,regNonce:0,regSignature:'0x'});
+    const args={orgDeployerAddress:orgDeployerAddr,deployParams:unsigned,issuanceLimits:config.issuanceLimits};
+    const intent=params.zkConfig?buildDeployFullOrgWithZkEmail({...args,zkConfig:params.zkConfig}):buildDeployFullOrg(args);
+    await verifyOrgDeploymentCapability(check.provider,config,intent,readiness.founder,
+      config.paymaster?.funding?ethers.utils.parseEther(config.paymaster.funding):undefined,{simulateMirror:true});
+  };
+  await verifyCapability();
 
   // Upload org metadata to IPFS
   const metaCid = preparedHash ? bytes32ToCidV0(preparedHash) : await pinJson(serializedMetadata, ctx.ipfs);
   const metadataHash = preparedHash ?? metadataPointerToBytes32(metaCid);
 
-  // Get registration nonce for deployer
-  const registryContract = createReadContract(registryAddr, 'UniversalAccountRegistry', ctx.provider);
-  const regNonce: ethers.BigNumber = await registryContract.nonces(params.deployerAddress);
-  // 15 min validity by default — see DeployFullOrgParams.regDeadline.
-  const regDeadline = params.regDeadline ?? Math.floor(Date.now() / 1000) + 900;
-
-  // Sign EIP-712 registration message
-  const regSignature = await signRegisterAccount(params.signer, {
-    registryAddress: registryAddr,
-    chainId: ctx.chainId,
-    user: params.deployerAddress,
-    username: deployerUsername,
-    nonce: regNonce,
-    deadline: regDeadline,
-  });
-
-  const deployParams = buildDeploymentParams(config, {
-    orgId,
-    metadataHash,
-    registryAddr,
-    deployerAddress: params.deployerAddress,
-    deployerUsername,
-    regDeadline,
-    regNonce,
-    regSignature,
+  // Publication can take time. Do not authorize a new or changed username
+  // from stale reads. A concurrent transaction can still race inclusion.
+  try { requireUnchangedGenesisDeployment(readiness,await inspectGenesisDeployment(check)); await verifyCapability(); }
+  catch(error){
+    if(!preparedHash && error instanceof CliError)throw new CliError(error.message,error.code,
+      'Public deployment metadata was already pinned as '+metaCid+'. Inspect the current state before retrying.');
+    throw error;
+  }
+  let regDeadline=0,regNonce:ethers.BigNumberish=0,regSignature='0x',deployerUsername='';
+  if(readiness.registrationRequired){
+    deployerUsername=readiness.username;
+    regNonce=readiness.registrationNonce!;
+    regDeadline=params.regDeadline??Math.floor(Date.now()/1000)+900;
+    regSignature=await signRegisterAccount(params.signer,{
+      registryAddress:registryAddr,chainId:ctx.chainId,user:readiness.founder,
+      username:deployerUsername,nonce:regNonce,deadline:regDeadline,
+    });
+  }
+  const deployParams=buildDeploymentParams(config,{
+    orgId,metadataHash,registryAddr,deployerAddress:readiness.founder,
+    deployerUsername,regDeadline,regNonce,regSignature,
   });
 
   const txValue = config.paymaster?.funding
@@ -796,7 +802,8 @@ export async function deployFullOrgIntent(
   };
   const intent = params.zkConfig ? buildDeployFullOrgWithZkEmail({ ...buildArgs, zkConfig: params.zkConfig }) : buildDeployFullOrg(buildArgs);
   intent.meta.ipfs = { cid: metaCid, metadata };
-  intent.meta.summary = { ...intent.meta.summary, deployerVersion, deployerVersionVerified: true };
+  intent.meta.summary = { ...intent.meta.summary, deployerVersion, deployerVersionVerified: true,
+    founderUsername:readiness.username,founderRegistrationRequired:readiness.registrationRequired };
   return intent;
 }
 

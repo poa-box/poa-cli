@@ -36,6 +36,51 @@ const config = (): OrgDeployConfig => structuredClone(legacy.config) as OrgDeplo
 const resolved = () => ({ ...legacy.resolved });
 const service = () => ({ pinJson: vi.fn().mockResolvedValue(CID), pinFile: vi.fn().mockResolvedValue(CID), fetchJson: vi.fn().mockResolvedValue({ description: 'old', logo: 'old', template: 'worker-coop', extension: { privateRoot: HASH }, id: 'raw-extension', useTokenSymbol: false, taskPayoutHoursOnly: true, taskPayoutHourlyRate: 12.5 }) });
 const infra = { poaManagerContracts: [{ orgRegistryProxy: A, orgDeployerProxy: A, globalAccountRegistryProxy: B }] };
+// The deploy builder now verifies the actual native authority deployment; use
+// independently sourced mainnet pins and a synthetic provider, never network.
+const deploymentAddresses={
+  manager:ethers.utils.getAddress('0x794fd39e75140ee1545b1b022e5486b7c863789b'),
+  orgDeployer:ethers.utils.getAddress('0x1ad59e785e3aec1c53069f78becc24ecfe6a5d1c'),
+  orgRegistry:ethers.utils.getAddress('0x3744b372abc41589226313f2bb1db3acaa22a854'),
+  accountRegistry:ethers.utils.getAddress('0x55f72ceb09cbc1faaed734b6505b99b0a1dfa1ca'),
+  paymasterHub:ethers.utils.getAddress('0xdef1038c297493c0b5f82f0cdb49e929b53b4108'),
+};
+const deploymentInfra={
+  poaManagerContracts:[{id:deploymentAddresses.manager,orgRegistryProxy:deploymentAddresses.orgRegistry,
+    orgDeployerProxy:deploymentAddresses.orgDeployer,globalAccountRegistryProxy:deploymentAddresses.accountRegistry,
+    paymasterHubProxy:deploymentAddresses.paymasterHub}],
+  universalAccountRegistries:[{id:deploymentAddresses.accountRegistry}],orgRegistryContracts:[{id:deploymentAddresses.orgRegistry}],
+};
+const rootTypes=['OrgDeployer','OrgRegistry','UniversalAccountRegistry','PaymasterHub'];
+const proxies=[deploymentAddresses.orgDeployer,deploymentAddresses.orgRegistry,deploymentAddresses.accountRegistry,deploymentAddresses.paymasterHub];
+const roots=rootTypes.map((_,i)=>ethers.utils.getAddress('0x'+'0'+(i+1)+'aa'.repeat(19)));
+const typeRoots=Object.fromEntries(rootTypes.map((type,i)=>[ethers.utils.id(type),roots[i]]));
+const impl=ethers.utils.getAddress('0x'+'ee'.repeat(20));
+const layout=ethers.BigNumber.from(ethers.utils.id('poa.orgdeployer.storage'));
+const slot=(i:number)=>ethers.utils.hexZeroPad(layout.add(i).toHexString(),32);
+const ZERO_ADDR=ethers.constants.AddressZero;
+let registryRead:any,orgRead:any;
+function deploymentProvider(){
+  return {
+    getNetwork:vi.fn().mockResolvedValue({chainId:100}),getCode:vi.fn().mockResolvedValue('0x6000'),
+    getStorageAt:vi.fn().mockImplementation(async(address:string,key:string)=>{
+      if(ethers.utils.getAddress(address)===deploymentAddresses.orgDeployer){
+        if(key===slot(3))return ethers.utils.hexZeroPad(deploymentAddresses.orgRegistry,32);
+        if(key===slot(4))return ethers.utils.hexZeroPad(deploymentAddresses.manager,32);
+        if(key===slot(6))return ethers.utils.hexZeroPad(deploymentAddresses.paymasterHub,32);
+      }
+      return ethers.utils.hexZeroPad(roots[proxies.indexOf(ethers.utils.getAddress(address))]??ZERO_ADDR,32);
+    }),
+    call:vi.fn().mockImplementation(async(tx:any)=>{
+      if(ethers.utils.getAddress(tx.to)===deploymentAddresses.orgDeployer){
+        const method=oracle.parseTransaction({data:tx.data}).name;
+        return oracle.encodeFunctionResult(method,[Array.from({length:10},(_,i)=>ethers.utils.getAddress('0x'+(11+i).toString(16).padStart(2,'0').repeat(20)))]);
+      }
+      return ethers.utils.defaultAbiCoder.encode(['address'],[impl]);
+    }),
+  };
+}
+
 function context(storage = service(), pointer: unknown = HASH, indexed: unknown = null) {
   const query = vi.fn().mockResolvedValueOnce(infra).mockResolvedValueOnce({ organization: { name: 'Original', metadataHash: pointer, metadata: indexed } });
   const ctx = { chainId: 100, client: { query }, ipfs: { service: storage } } as unknown as PopContext;
@@ -47,8 +92,8 @@ function organizationContext(organization: unknown) {
   return result;
 }
 function deployment(storage = service(), overrides: Partial<PopContext> = {}) {
-  const query = vi.fn().mockResolvedValue(infra);
-  const ctx = { chainId: 100, provider: {}, client: { query }, ipfs: { service: storage }, ...overrides } as PopContext;
+  const query = vi.fn().mockResolvedValue(deploymentInfra);
+  const ctx = { chainId:100,provider:deploymentProvider(),client:{query},ipfs:{service:storage},...overrides } as unknown as PopContext;
   const signer = { _signTypedData: vi.fn().mockResolvedValue('0x') };
   return { ctx, storage, query, signer };
 }
@@ -70,8 +115,15 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unmocked network forbidden'); }));
   mocks.resolveOrgId.mockResolvedValue(ORG);
   mocks.resolveOrgModules.mockResolvedValue({ orgId: ORG, orgName: 'Fixture', taskManagerAddress: A, educationHubAddress: A, hybridVotingAddress: A, directDemocracyVotingAddress: B });
-  mocks.readContract.mockImplementation((_address: string, name: string) => name === 'OrgDeployerNew'
-    ? { VERSION: vi.fn().mockResolvedValue('2.0.0') } : { nonces: vi.fn().mockResolvedValue(ethers.BigNumber.from(7)) });
+  registryRead={owner:vi.fn().mockResolvedValue(deploymentAddresses.manager),getUsername:vi.fn().mockResolvedValue(''),
+    getAddressOfUsername:vi.fn().mockResolvedValue(ZERO_ADDR),nonces:vi.fn().mockResolvedValue(ethers.BigNumber.from(7))};
+  orgRead={owner:vi.fn().mockResolvedValue(deploymentAddresses.orgDeployer),orgOf:vi.fn().mockResolvedValue([ZERO_ADDR,0,false,false])};
+  mocks.readContract.mockImplementation((_address:string,name:string)=>{
+    if(name==='OrgDeployerNew')return {VERSION:vi.fn().mockResolvedValue('2.0.0'),factories:async()=>['0x'+'91'.repeat(20),'0x'+'92'.repeat(20),'0x'+'93'.repeat(20)]};
+    if(name==='PoaManager')return {getBeaconById:async(typeId:string)=>typeRoots[typeId]};
+    if(name==='OrgRegistry')return orgRead;
+    return registryRead;
+  });
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -250,6 +302,64 @@ describe('DEPLOY-METADATA-INPUT fresh/prepared metadata parity', () => {
     expect(storage.pinJson).toHaveBeenCalledTimes(pointer === undefined ? 1 : 0);
     if (pointer === undefined) expect(storage.pinJson).toHaveBeenCalledWith(JSON.stringify(document));
     expect(signer._signTypedData).toHaveBeenCalledTimes(1);
+  });
+  it('reuses an existing exact founder username without reading nonce or signing registration',async()=>{
+    const c=config();c.deployerUsername='Founder_Name';registryRead.getUsername.mockResolvedValue('founder_name');registryRead.getAddressOfUsername.mockResolvedValue(A);
+    const {ctx,storage,signer}=deployment();
+    const intent=await deployFullOrgIntent(ctx,{config:c,deployerAddress:A,signer});
+    const params=oracle.decodeFunctionData('deployFullOrg',encodeIntent(intent).data)[0];
+    expect(params.deployerUsername).toBe('');expect(params.regSignature).toBe('0x');expect(params.regNonce.toString()).toBe('0');
+    expect(registryRead.nonces).not.toHaveBeenCalled();expect(signer._signTypedData).not.toHaveBeenCalled();expect(storage.pinJson).toHaveBeenCalledTimes(1);
+    expect(intent.meta.summary).toMatchObject({founderUsername:'founder_name',founderRegistrationRequired:false});
+  });
+  it('uses the existing canonical founder name when the config omits a username',async()=>{
+    registryRead.getUsername.mockResolvedValue('actual-founder');registryRead.getAddressOfUsername.mockResolvedValue(A);
+    const {ctx,signer}=deployment();const intent=await deployFullOrgIntent(ctx,{config:config(),deployerAddress:A,signer});
+    expect(intent.meta.summary).toMatchObject({founderUsername:'actual-founder',founderRegistrationRequired:false});
+    expect(signer._signTypedData).not.toHaveBeenCalled();
+  });
+  it('refuses a conflicting founder username, taken fresh name or occupied normalized org before pin or sign',async()=>{
+    const c=config();c.deployerUsername='wanted';
+    const {ctx,storage,signer}=deployment();
+    registryRead.getUsername.mockResolvedValue('different');
+    await expect(deployFullOrgIntent(ctx,{config:c,deployerAddress:A,signer})).rejects.toThrow('different username');
+    registryRead.getUsername.mockResolvedValue('');registryRead.getAddressOfUsername.mockResolvedValue(B);
+    await expect(deployFullOrgIntent(ctx,{config:c,deployerAddress:A,signer})).rejects.toThrow('already owned');
+    registryRead.getAddressOfUsername.mockResolvedValue(ZERO_ADDR);orgRead.orgOf.mockResolvedValue([ZERO_ADDR,0,true,true]);
+    await expect(deployFullOrgIntent(ctx,{config:c,deployerAddress:A,signer})).rejects.toThrow('already exists');
+    expect(storage.pinJson).not.toHaveBeenCalled();expect(signer._signTypedData).not.toHaveBeenCalled();
+  });
+  it('refuses wrong-chain or disagreeing registry evidence, even with a seemingly valid provider',async()=>{
+    const {ctx,storage,signer,query}=deployment();(ctx.provider!.getNetwork as any).mockResolvedValue({chainId:42161});
+    await expect(deployFullOrgIntent(ctx,{config:config(),deployerAddress:A,signer})).rejects.toThrow('RPC_CHAIN_MISMATCH');
+    (ctx.provider!.getNetwork as any).mockResolvedValue({chainId:100});
+    query.mockResolvedValue({...deploymentInfra,universalAccountRegistries:[{id:B}]});
+    await expect(deployFullOrgIntent(ctx,{config:config(),deployerAddress:A,signer})).rejects.toThrow('sources disagree');
+    expect(storage.pinJson).not.toHaveBeenCalled();expect(signer._signTypedData).not.toHaveBeenCalled();
+  });
+  it('refuses changed founder state during metadata publication before any signature',async()=>{
+    const {ctx,storage,signer}=deployment();storage.pinJson.mockImplementation(async()=>{registryRead.nonces.mockResolvedValue(8);return CID;});
+    await expect(deployFullOrgIntent(ctx,{config:config(),deployerAddress:A,signer})).rejects.toThrow('changed since');
+    expect(storage.pinJson).toHaveBeenCalledTimes(1);expect(signer._signTypedData).not.toHaveBeenCalled();
+  });
+  it('re-simulates ordinary mirror genesis after publication before signing',async()=>{
+    const {ctx,storage,signer}=deployment();let published=false,simulations=0;
+    const call=ctx.provider!.call as any;
+    const original=call.getMockImplementation();
+    call.mockImplementation(async(tx:any)=>{
+      if(ethers.utils.getAddress(tx.to)!==deploymentAddresses.orgDeployer)return original(tx);
+      simulations++;
+      if(published)return oracle.encodeFunctionResult('deployFullOrg',[Array(10).fill(ZERO_ADDR)]);
+      return original(tx);
+    });
+    storage.pinJson.mockImplementation(async()=>{expect(simulations).toBe(1);published=true;return CID;});
+    await expect(deployFullOrgIntent(ctx,{config:config(),deployerAddress:A,signer})).rejects.toThrow('Deployment module unavailable');
+    expect(simulations).toBe(2);expect(signer._signTypedData).not.toHaveBeenCalled();
+  });
+  it('rejects a structural signer account mismatch before metadata publication',async()=>{
+    const {ctx,storage,signer}=deployment();
+    await expect(deployFullOrgIntent(ctx,{config:config(),deployerAddress:A,signer:{...signer,getAddress:async()=>B}})).rejects.toThrow('signer does not match');
+    expect(storage.pinJson).not.toHaveBeenCalled();expect(signer._signTypedData).not.toHaveBeenCalled();
   });
   it('resolved selected metadata uploads once and enters the encoded tuple', async () => {
     const { ctx, storage, signer } = deployment(); const c = config(); c.metadata = { template: 'worker-coop', logoCid: CID, hideTreasury: true, useTokenSymbol: true };
