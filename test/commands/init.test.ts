@@ -57,6 +57,7 @@ class ExitError extends Error {
 let dir: string;
 let exitSpy: ReturnType<typeof vi.spyOn>;
 const savedKey = process.env.POP_PRIVATE_KEY;
+const savedReadonly = process.env.POP_READONLY;
 
 function baseArgv(overrides: Record<string, any> = {}): any {
   return { _: [], $0: 'pop', generateKey: false, global: false, force: false, ...overrides };
@@ -65,6 +66,10 @@ function baseArgv(overrides: Record<string, any> = {}): any {
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'pop-init-'));
   delete process.env.POP_PRIVATE_KEY;
+  // This suite creates disposable profiles only under its private temp directory.
+  // Keep CI's process-wide read-only guard on for every other suite; the explicit
+  // no-write regression below switches it back on for that case.
+  delete process.env.POP_READONLY;
   vi.clearAllMocks();
   (output.isJsonMode as any).mockReturnValue(false);
   mocks.isInteractive.mockReturnValue(false); // deterministic non-TTY default
@@ -78,6 +83,8 @@ afterEach(() => {
   exitSpy.mockRestore();
   if (savedKey === undefined) delete process.env.POP_PRIVATE_KEY;
   else process.env.POP_PRIVATE_KEY = savedKey;
+  if (savedReadonly === undefined) delete process.env.POP_READONLY;
+  else process.env.POP_READONLY = savedReadonly;
 });
 
 describe('resolveTargetFile', () => {
