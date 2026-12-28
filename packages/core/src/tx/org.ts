@@ -24,6 +24,7 @@ import { metadataPointerToBytes32, bytes32ToCidV0 } from '../encoding/cid';
 import { buildBootstrapConfig, validateBootstrapConfig, type BootstrapConfigInput } from '../deployment/bootstrap';
 import { requireSupportedDeployerVersion } from '../deployment/policy';
 import { EXIT } from '../exit-codes';
+import { getImplementation } from '../version';
 import { resolveOrgId, resolveOrgModules } from '../reads/resolve';
 import { FETCH_INFRASTRUCTURE_ADDRESSES } from '../graph/documents/infrastructure';
 import type { InfrastructureAddresses } from '../graph/documents/infrastructure';
@@ -76,6 +77,8 @@ export interface OrgDeployConfig {
   links?: OrgLink[];
   metadata?: OrgDeployMetadataInput;
   bootstrap?: BootstrapConfigInput;
+  /** Optional #194 reward ceilings, exact raw 18-decimal PT units (not money). */
+  issuanceLimits?: { epochCapRaw: string; delegatedAwardCapRaw: string; creatorRewardCapRaw: string };
   autoUpgrade?: boolean;
   hybridVoting: {
     thresholdPct: number;
@@ -253,6 +256,11 @@ export function validateOrgDeployConfig(config: OrgDeployConfig): void {
   const targets = config.directDemocracy?.initialTargets;
   if (targets !== undefined && (!Array.isArray(targets) || targets.some(a => !ethers.utils.isAddress(a)))) invalid('directDemocracy.initialTargets must be addresses');
   if (config.bootstrap !== undefined) validateBootstrapConfig(config.bootstrap, config.roles.length);
+  if (config.issuanceLimits !== undefined) {
+    const limits = encodeIssuanceLimits(config.issuanceLimits);
+    if (config.educationHub?.enabled === false && BigInt(limits[2]) !== 0n) invalid('education creator reward cap requires EducationHub');
+    if (config.bootstrap && buildBootstrapConfig(config.bootstrap, config.roles.length)[1].some(task => BigInt(task[1]) > BigInt(limits[1]))) invalid('bootstrap task payout exceeds delegatedAwardCapRaw');
+  }
   if (config.paymaster) {
     const pm = config.paymaster;
     let operator: string;
@@ -522,11 +530,26 @@ export function requireAuthorityDeployerVersion(version: string): void {
   if (!/^2\./.test(version)) throw new CliError(`OrgDeployer ${version || 'unknown'} is unsupported; deployer version 2 is required for native MembershipAuthority organizations.`, EXIT.PRECONDITION);
 }
 
+function encodeIssuanceLimits(input: NonNullable<OrgDeployConfig['issuanceLimits']>): [string, string, string] {
+  if (!input || typeof input !== 'object') throw new CliError('issuanceLimits must be an object', EXIT.USAGE);
+  const fields = ['epochCapRaw', 'delegatedAwardCapRaw', 'creatorRewardCapRaw'] as const;
+  const values = fields.map((field, i) => {
+    const value = input[field];
+    if (typeof value !== 'string' || !/^\d+$/.test(value)) throw new CliError(`issuanceLimits.${field} must be an exact raw decimal string`, EXIT.USAGE);
+    return requireRawUint(value, i === 2 ? 128 : 256);
+  }) as [string, string, string];
+  if (BigInt(values[1]) > BigInt(values[0]) || BigInt(values[2]) > BigInt(values[1])) {
+    throw new CliError('Issuance limits require creatorRewardCapRaw <= delegatedAwardCapRaw <= epochCapRaw', EXIT.USAGE);
+  }
+  return values;
+}
+
 export interface DeployFullOrgArgs {
   /** OrgDeployer proxy (orgDeployerProxy from infrastructure). */
   orgDeployerAddress: string;
   /** Assembled DeploymentParams struct (buildDeploymentParams). */
   deployParams: unknown[];
+  issuanceLimits?: OrgDeployConfig['issuanceLimits'];
   /** Optional paymaster funding ETH (parseEther of paymaster.funding). */
   value?: ethers.BigNumberish;
   orgId?: string;
@@ -544,11 +567,12 @@ export interface DeployFullOrgArgs {
  * carries no gas policy.
  */
 export function buildDeployFullOrg(a: DeployFullOrgArgs): TxIntent {
-  return {
+  const issuance = a.issuanceLimits === undefined ? undefined : encodeIssuanceLimits(a.issuanceLimits);
+  const intent: TxIntent = {
     to: a.orgDeployerAddress,
     abi: getAbi('OrgDeployerNew'),
-    method: 'deployFullOrg',
-    args: [a.deployParams],
+    method: issuance ? 'deployFullOrgWithIssuanceLimits' : 'deployFullOrg',
+    args: issuance ? [a.deployParams, [false, ethers.constants.HashZero, ethers.constants.HashZero], issuance] : [a.deployParams],
     value: a.value,
     meta: {
       domain: 'org',
@@ -559,9 +583,12 @@ export function buildDeployFullOrg(a: DeployFullOrgArgs): TxIntent {
         orgName: a.orgName,
         gasLimit: DEPLOY_FULL_ORG_GAS_LIMIT,
         deployerVersionVerified: false,
+        ...(issuance ? { issuanceLimits: a.issuanceLimits } : {}),
       },
     },
   };
+  if (issuance) new ethers.utils.Interface(intent.abi).encodeFunctionData(intent.method, intent.args);
+  return intent;
 }
 
 /** Current ModulesFactory tuple; active allowlist preparation remains the host's responsibility. */
@@ -581,8 +608,12 @@ export function buildDeployFullOrgWithZkEmail(a: DeployFullOrgWithZkEmailArgs): 
   if (!zk || typeof zk.enabled !== 'boolean' || !ethers.utils.isHexString(zk.initialRoot, 32)
     || !ethers.utils.isHexString(zk.initialCid, 32)) throw new CliError('Invalid prepared ZkEmail deployment config', EXIT.USAGE);
   const intent = buildDeployFullOrg(a);
-  intent.method = 'deployFullOrgWithZkEmail';
-  intent.args = [a.deployParams, [zk.enabled, zk.initialRoot, zk.initialCid]];
+  if (a.issuanceLimits !== undefined) {
+    intent.args[1] = [zk.enabled, zk.initialRoot, zk.initialCid];
+  } else {
+    intent.method = 'deployFullOrgWithZkEmail';
+    intent.args = [a.deployParams, [zk.enabled, zk.initialRoot, zk.initialCid]];
+  }
   // Catch malformed prepared tuples without I/O, instead of delaying until an executor.
   new ethers.utils.Interface(intent.abi).encodeFunctionData(intent.method, intent.args);
   return intent;
@@ -610,6 +641,38 @@ export interface DeployFullOrgParams {
   strictDeployerVersion?: boolean;
   /** Selects the email entrypoint with an already-prepared current ABI tuple. */
   zkConfig?: PreparedZkEmailDeployConfig;
+}
+
+/** Probe an unsigned static or issuance-limited genesis before publishing metadata
+ * or signing account registration. Active deployments can share VERSION values
+ * but have incompatible OrgRegistry roots or OrgDeployer implementations.
+ * This is a read-only capability check, not a final signed deployment estimate.
+ */
+export async function verifyOrgDeploymentCapability(
+  provider: ethers.providers.Provider, config: OrgDeployConfig, preview: TxIntent,
+  from: string, value?: ethers.BigNumberish,
+): Promise<void> {
+  if (config.autoUpgrade !== false && config.issuanceLimits === undefined) return;
+  const iface = new ethers.utils.Interface(preview.abi);
+  if (config.issuanceLimits !== undefined) {
+    const implementation = await getImplementation(provider, preview.to);
+    const code = await provider.getCode(implementation);
+    if (!code.toLowerCase().includes(iface.getSighash('deployFullOrgWithIssuanceLimits').slice(2).toLowerCase())) {
+      throw new CliError('Selected OrgDeployer does not expose the issuance-limited deploy entrypoint. Review its deployed implementation before publishing/signing.', EXIT.PRECONDITION);
+    }
+  }
+  try {
+    const returned = await provider.call({ from, to: preview.to, data: iface.encodeFunctionData(preview.method, preview.args), value: value ?? 0 });
+    // ethers v5 can return raw revert data instead of throwing on some RPCs.
+    if (returned.toLowerCase().startsWith('0xbe9faef2')) throw { data: returned };
+    iface.decodeFunctionResult(preview.method, returned);
+  } catch (err: any) {
+    const revert = [err?.data, err?.error?.data, err?.error?.error?.data].find(data => typeof data === 'string' && data !== '0x');
+    if (typeof revert === 'string' && revert.toLowerCase().startsWith('0xbe9faef2')) {
+      throw new CliError('The selected OrgRegistry requires auto-upgrade (AutoUpgradeRequired). Static deployment is not supported by this active infrastructure. Review and select a compatible target; no automatic fallback.', EXIT.PRECONDITION);
+    }
+    throw new CliError('Read-only deployment capability simulation failed. Check active infrastructure, config, and RPC before publishing or signing.', EXIT.PRECONDITION);
+  }
 }
 
 /**
@@ -643,8 +706,9 @@ export async function deployFullOrgIntent(
     registryAddr: ethers.constants.AddressZero, deployerAddress: params.deployerAddress,
     deployerUsername: '', regDeadline: 0, regNonce: 0, regSignature: '0x',
   });
-  if (params.zkConfig) buildDeployFullOrgWithZkEmail({ orgDeployerAddress: ethers.constants.AddressZero, deployParams: preview, zkConfig: params.zkConfig });
-  else new ethers.utils.Interface(getAbi('OrgDeployerNew')).encodeFunctionData('deployFullOrg', [preview]);
+  const previewArgs = { orgDeployerAddress: ethers.constants.AddressZero, deployParams: preview, issuanceLimits: config.issuanceLimits };
+  const previewIntent = params.zkConfig ? buildDeployFullOrgWithZkEmail({ ...previewArgs, zkConfig: params.zkConfig }) : buildDeployFullOrg(previewArgs);
+  new ethers.utils.Interface(previewIntent.abi).encodeFunctionData(previewIntent.method, previewIntent.args);
   if (config.paymaster?.funding && ethers.utils.parseEther(config.paymaster.funding).lt(0)) {
     throw new CliError('Paymaster funding must not be negative', EXIT.USAGE);
   }
@@ -673,6 +737,19 @@ export async function deployFullOrgIntent(
   // Generate orgId: keccak256(orgName.toLowerCase().replace(/\s+/g, '-'))
   const { orgId, normalizedName } = deriveOrgId(config.orgName);
   const deployerUsername = config.deployerUsername || normalizedName;
+
+  // A new selector or static mode must be verified against actual active
+  // infrastructure, not inferred from its VERSION or candidate ABI.
+  if (config.autoUpgrade === false || config.issuanceLimits !== undefined) {
+    const unsigned = buildDeploymentParams(config, { orgId,
+      metadataHash: ethers.constants.HashZero, registryAddr,
+      deployerAddress: params.deployerAddress, deployerUsername: '',
+      regDeadline: 0, regNonce: 0, regSignature: '0x' });
+    const unsignedArgs = { orgDeployerAddress: orgDeployerAddr, deployParams: unsigned, issuanceLimits: config.issuanceLimits };
+    const unsignedIntent = params.zkConfig ? buildDeployFullOrgWithZkEmail({ ...unsignedArgs, zkConfig: params.zkConfig }) : buildDeployFullOrg(unsignedArgs);
+    await verifyOrgDeploymentCapability(ctx.provider, config, unsignedIntent, params.deployerAddress,
+      config.paymaster?.funding ? ethers.utils.parseEther(config.paymaster.funding) : undefined);
+  }
 
   // Upload org metadata to IPFS
   const metaCid = preparedHash ? bytes32ToCidV0(preparedHash) : await pinJson(serializedMetadata, ctx.ipfs);
@@ -712,6 +789,7 @@ export async function deployFullOrgIntent(
   const buildArgs: DeployFullOrgArgs = {
     orgDeployerAddress: orgDeployerAddr,
     deployParams,
+    issuanceLimits: config.issuanceLimits,
     value: txValue,
     orgId,
     orgName: config.orgName,

@@ -115,7 +115,7 @@ export const cancelHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'task.cancel', run);
+        await withIdempotency(argv, ctx.orgId, 'task.cancel', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

@@ -39,11 +39,14 @@ pop init [flags]
 | Flag | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--chain` | number | no | - | Chain ID to configure (100 Gnosis, 42161 Arbitrum, 11155111 Sepolia, 84532 Base Sepolia) |
-| `--file` | string | no | - | Write to this exact path (testing) |
+| `--env-file` | string | no | - | Legacy alias for --profile-file |
+| `--file` | string | no | - | Write to this exact path (legacy alias) |
 | `--force` | boolean | no | `false` | Overwrite an existing target .env file |
 | `--generate-key` | boolean | no | `false` | Generate a fresh wallet non-interactively (prints the mnemonic once) |
 | `--global` | boolean | no | `false` | Write ~/.pop/.env (per-user) instead of ./.env (project-local) |
 | `--org` | string | no | - | Default org name or hex ID (POP_DEFAULT_ORG) |
+| `--profile-file` | string | no | - | Write a separate wallet profile at this path |
+| `--show-mnemonic` | boolean | no | `true` | Print recovery mnemonic for generated wallet; use --no-show-mnemonic for automation (private key stays in protected file) |
 
 
 ## Global flags

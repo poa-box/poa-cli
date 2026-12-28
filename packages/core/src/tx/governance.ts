@@ -93,6 +93,12 @@ export function buildGovernanceProposal(p: GovernanceWrapParams): TxIntent {
     if (value.lt(0) || value.gt(ethers.constants.MaxUint256)) throw new Error('Subject IDs must fit uint256.');
     return value;
   });
+  // Binding proposals require an unrestricted electorate and an explicit
+  // final rejection option, with no actions attached to that last option.
+  if (p.batches.some(batch => batch.length > 0) &&
+    (p.numOptions < 2 || p.batches[p.numOptions - 1]?.length !== 0 || hatIds.length !== 0)) {
+    throw new Error('INVALID_BINDING_BALLOT: use an unrestricted vote with at least two options and an empty final rejection batch.');
+  }
   if (hatIds.length > GOVERNANCE_LIMITS.maxPollSubjects) throw new Error('TOO_MANY_POLL_SUBJECTS');
   const quorum = p.quorumOverride ?? 0;
   if (!Number.isInteger(quorum) || quorum < 0 || quorum > 4294967295) throw new Error('quorumOverride must be a uint32 voter count.');

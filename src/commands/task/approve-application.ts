@@ -137,7 +137,7 @@ export const approveAppHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'task.approve-app', run);
+        await withIdempotency(argv, ctx.orgId, 'task.approve-app', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

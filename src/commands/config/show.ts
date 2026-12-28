@@ -5,6 +5,17 @@ import { getLoadedEnvFiles } from '../../lib/env-load';
 import { query, getTransportStatus, type TransportStatus } from '../../lib/subgraph';
 import * as output from '../../lib/output';
 
+// Explicit multi-actor profile diagnostics may enter operator/model logs.
+// RPC/IPFS providers often put credentials in URL paths, not only query
+// parameters, so display only the origin. Legacy human output is unchanged.
+function profileEndpoint(value: string | undefined): string | undefined {
+  if (!value || process.env.POP_ENV_FILE === undefined) return value;
+  try {
+    const url = new URL(value);
+    return url.origin === 'null' ? '(configured)' : url.origin;
+  } catch { return '(configured)'; }
+}
+
 /** Minimal subgraph health probe (indexed block). Non-null only on success. */
 const SUBGRAPH_META_QUERY = '{ _meta { block { number } } }';
 
@@ -94,13 +105,15 @@ export const showHandler = {
       }
     }
 
+    const shownRpc = profileEndpoint(rpc), shownSubgraph = profileEndpoint(subgraph);
+    const shownIpfs = profileEndpoint(process.env.POP_IPFS_API_URL);
     const data = {
       wallet: address || '(not set)',
       chain: chainId ? `${networkName || 'unknown'} (${chainId})` : '(not set)',
       org: process.env.POP_DEFAULT_ORG || '(not set)',
-      rpc: rpc ? rpc.substring(0, 60) + (rpc.length > 60 ? '...' : '') : '(not set)',
-      subgraph: subgraph ? subgraph.substring(0, 60) + (subgraph.length > 60 ? '...' : '') : '(not set)',
-      ipfsApi: process.env.POP_IPFS_API_URL || 'https://api.thegraph.com/ipfs/api/v0 (default)',
+      rpc: shownRpc ? shownRpc.substring(0, 60) + (shownRpc.length > 60 ? '...' : '') : '(not set)',
+      subgraph: shownSubgraph ? shownSubgraph.substring(0, 60) + (shownSubgraph.length > 60 ? '...' : '') : '(not set)',
+      ipfsApi: shownIpfs || 'https://api.thegraph.com/ipfs/api/v0 (default)',
       'env file': envFileDisplay,
       'subgraph tier': transport ? transport.summary : '(no chain set)',
       'subgraph health': subgraphHealth,
@@ -113,9 +126,9 @@ export const showHandler = {
         chainId,
         networkName,
         org: process.env.POP_DEFAULT_ORG || null,
-        rpc,
-        subgraph,
-        ipfsApi: process.env.POP_IPFS_API_URL || 'https://api.thegraph.com/ipfs/api/v0',
+        rpc: shownRpc,
+        subgraph: shownSubgraph,
+        ipfsApi: shownIpfs || 'https://api.thegraph.com/ipfs/api/v0',
         loadedEnvFiles,
         ...(subgraphBlock !== undefined ? { subgraphBlock } : {}),
         ...(transport ? { subgraphTransport: transport } : {}),

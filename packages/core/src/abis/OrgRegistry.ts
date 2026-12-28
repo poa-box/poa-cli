@@ -803,11 +803,6 @@ export const OrgRegistryAbi = [
   },
   {
     "type": "error",
-    "name": "AutoUpgradeRequired",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "ContractUnknown",
     "inputs": []
   },
@@ -912,6 +907,16 @@ export const OrgRegistryAbi = [
     "type": "error",
     "name": "ZeroAddress",
     "inputs": []
+  },
+  {
+    "inputs": [],
+    "name": "InvalidStaticBeacon",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "AutoUpgradeRequired",
+    "type": "error"
   }
 ] as const;
 

@@ -172,7 +172,7 @@ export const castHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'vote.cast', run);
+        await withIdempotency(argv, ctx.orgId, 'vote.cast', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

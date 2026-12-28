@@ -193,6 +193,47 @@ describe('pop org deploy — destructive confirm + dry-run zero-tx', () => {
     });
   });
 
+  it('previews issuance-limited config without signing or pinning', async () => {
+    writeConfig(validConfig({ issuanceLimits: { epochCapRaw: '1000', delegatedAwardCapRaw: '50', creatorRewardCapRaw: '0' } }));
+    await deployHandler.handler(baseArgv({ deployer: wallet.address }));
+    const result = (output.success as any).mock.calls.at(-1)[1];
+    expect(result.method).toBe('deployFullOrgWithIssuanceLimits');
+    const iface = new ethers.utils.Interface(require('../../src/abi/OrgDeployerNew.json'));
+    const parsed = iface.decodeFunctionData(result.method, result.calldata);
+    expect(parsed[2].map((n: any) => n.toString())).toEqual(['1000', '50', '0']);
+    expect(mocks.pinJson).not.toHaveBeenCalled();
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(signTxSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('rejects static compatibility error before pin or signature (returned revert=%s)', async returned => {
+    writeConfig(validConfig({ autoUpgrade: false }));
+    const signTyped = vi.spyOn(wallet, '_signTypedData');
+    const call = vi.fn().mockImplementation(() => returned ? Promise.resolve('0xbe9faef2') : Promise.reject({ data: '0xbe9faef2' }));
+    mocks.createSigner.mockReturnValue({ signer: wallet, provider: { call }, address: wallet.address, chainId: 11155111 });
+    await expect(deployHandler.handler(baseArgv({ dryRun: false }))).rejects.toBeInstanceOf(ExitError);
+    expect(exitSpy.mock.calls[0][0]).toBe(EXIT.PRECONDITION);
+    expect(output.error).toHaveBeenCalledWith(expect.stringContaining('AutoUpgradeRequired'), expect.anything());
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(mocks.pinJson).not.toHaveBeenCalled();
+    expect(signTyped).not.toHaveBeenCalled();
+    expect(mocks.executeTx).not.toHaveBeenCalled();
+  });
+
+  it('rejects new issuance selector on an active legacy deployer before pin/sign', async () => {
+    writeConfig(validConfig({ issuanceLimits: { epochCapRaw: '1000', delegatedAwardCapRaw: '50', creatorRewardCapRaw: '0' } }));
+    const signTyped = vi.spyOn(wallet, '_signTypedData');
+    mocks.createSigner.mockReturnValue({ signer: wallet,
+      provider: { getStorageAt: vi.fn().mockResolvedValue(ethers.constants.HashZero), getCode: vi.fn().mockResolvedValue('0x60006000') },
+      address: wallet.address, chainId: 11155111 });
+    await expect(deployHandler.handler(baseArgv({ dryRun: false }))).rejects.toBeInstanceOf(ExitError);
+    expect(exitSpy.mock.calls[0][0]).toBe(EXIT.PRECONDITION);
+    expect(output.error).toHaveBeenCalledWith(expect.stringContaining('does not expose'), expect.anything());
+    expect(mocks.pinJson).not.toHaveBeenCalled();
+    expect(signTyped).not.toHaveBeenCalled();
+    expect(mocks.executeTx).not.toHaveBeenCalled();
+  });
+
   afterEach(() => {
     exitSpy.mockRestore();
     _setStreamsForTest();

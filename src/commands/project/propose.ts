@@ -2,24 +2,23 @@
  * pop project propose — create a project via a governance vote.
  *
  * Wraps TaskManager.createProject(BootstrapProjectConfig) in a HybridVoting
- * proposal whose option-0 execution batch targets the TaskManager (the
- * executor performs the call when the vote passes). Use `pop project create`
+ * proposal; Executor v7 checkedCall verifies the returned project ID. Use `pop project create`
  * for the direct creator-hat/executor path.
  */
 
 import type { Argv, ArgumentsCamelCase } from 'yargs';
 import { ethers } from 'ethers';
-import { createWriteContract, loadAbi } from '../../lib/contracts';
+import { createWriteContract } from '../../lib/contracts';
 import { executeTx } from '../../lib/tx';
 import { pinJson } from '../../lib/ipfs';
-import { stringToBytes, ipfsCidToBytes32, formatAddress } from '../../lib/encoding';
+import { ipfsCidToBytes32, formatAddress } from '../../lib/encoding';
 import { getWriteContext, confirmWrite, finishWrite } from '../../lib/command';
 import { runPreflight, checkGasBalance } from '../../lib/preflight';
 import { requireModule } from '../../lib/resolve';
 import { CliError } from '../../lib/errors';
 import { EXIT } from '../../lib/exit-codes';
 import * as output from '../../lib/output';
-import { encodeProjectStructRaw } from '@poa-box/core/tx/project';
+import { buildProposeProject, resolveCheckedProjectId } from '@poa-box/core/tx/project';
 import { buildProjectMetadata, serializeProjectMetadata } from '@poa-box/core/metadata/task';
 import { buildProposalMetadata, serializeProposalMetadata } from '@poa-box/core/metadata/proposal';
 
@@ -30,6 +29,7 @@ interface ProposeArgs {
   cap: string | number;
   managers?: string;
   duration: number;
+  'expected-project-id'?: string;
   chain?: number;
   rpc?: string;
   'private-key'?: string;
@@ -48,10 +48,11 @@ export const proposeHandler = {
     .option('name', { type: 'string', demandOption: true, describe: 'Project name' })
     .option('managers', { type: 'string', describe: 'Comma-separated project manager addresses' })
     .option('description', { type: 'string', describe: 'Project description' })
-    .option('cap', { type: 'string', default: '0', describe: 'PT budget cap (0 = unlimited)' })
+    .option('cap', { type: 'string', default: '0', describe: 'PT budget cap (0 = unlimited after governance budget approval)' })
+    .option('expected-project-id', { type: 'string', describe: 'Optional exact decimal ID expected from createProject (otherwise read-only simulated). Concurrent project creation makes the old proposal revert safely.' })
     .option('duration', { type: 'number', default: 1440, describe: 'Vote duration in minutes (default 24h)' })
     .example('pop project propose --name "Research" --cap 1000', 'Propose a 1000 PT project (24h vote)')
-    .epilogue('Configure project permissions with pop task perms set after creation.'),
+    .epilogue('Configure project permissions with pop task perms set after creation. On Executor v7+, the projected ID is simulated and checked atomically at execution.'),
 
   handler: async (argv: ArgumentsCamelCase<ProposeArgs>) => {
     const spin = output.spinner('Creating project proposal...');
@@ -65,14 +66,19 @@ export const proposeHandler = {
         throw new CliError('No HybridVoting found for this org', EXIT.PRECONDITION, 'This org cannot run governance proposals.');
       }
 
-      const projectStruct = encodeProjectStructRaw({ taskManagerAddress: taskManagerAddr,
-        name: argv.name, capRaw: ethers.utils.parseUnits(String(argv.cap), 18).toString(),
-        managers: (argv.managers ?? '').split(',').map(address => address.trim()).filter(Boolean) });
-
-      // Encode the createProject call the executor performs if the vote passes
-      const taskManagerAbi = loadAbi('TaskManagerNew');
-      const iface = new ethers.utils.Interface(taskManagerAbi);
-      let calldata = iface.encodeFunctionData('createProject', [projectStruct]);
+      const executorAddress = requireModule(ctx.modules, 'executorAddress');
+      const projectArgs = {
+        taskManagerAddress: taskManagerAddr, hybridVotingAddress: hybridVotingAddr,
+        name: argv.name, cap: String(argv.cap), managers: (argv.managers ?? '').split(',').map(address => address.trim()).filter(Boolean),
+        durationMinutes: argv.duration, orgId: ctx.orgId,
+      };
+      const expectedProjectId = await resolveCheckedProjectId(ctx.provider, executorAddress, {
+        ...projectArgs, expectedProjectId: argv.expectedProjectId, metadataHash: ethers.constants.HashZero, descriptionHash: ethers.constants.HashZero,
+      });
+      const makeIntent = (metadataHash: string, descriptionHash: string) => buildProposeProject({
+        ...projectArgs, executorAddress: expectedProjectId === undefined ? undefined : executorAddress,
+        expectedProjectId, metadataHash, descriptionHash,
+      });
 
       // Build proposal metadata
       const proposalMeta = buildProposalMetadata({
@@ -81,44 +87,31 @@ export const proposeHandler = {
         createdAt: Date.now(),
       });
 
-      // Build execution batches: option 0 = create project, option 1 = do nothing
-      const batches = [
-        [[taskManagerAddr, ethers.BigNumber.from(0), calldata]],
-        [],
-      ];
-
       // ── Pre-flight (skippable with --no-preflight) ────────────────────
       await runPreflight(ctx.provider, [checkGasBalance(ctx.address)], { skip: !argv.preflight });
       spin.stop();
 
       await confirmWrite(argv, {
         project: argv.name,
-        cap: argv.cap ? `${argv.cap} PT` : 'unlimited',
+        cap: Number(argv.cap) ? `${argv.cap} PT` : 'unlimited after approval',
+        expectedProjectId,
         target: `TaskManager ${formatAddress(taskManagerAddr)}`,
         via: `HybridVoting proposal (${argv.duration} min vote)`,
         org: argv.org,
         chain: ctx.networkName,
       }, { actionLabel: 'Propose project creation' });
 
+      let projectHash = ethers.constants.HashZero;
       if (argv.description && !argv.dryRun) {
         const cid = await pinJson(serializeProjectMetadata(buildProjectMetadata(argv.description)));
-        projectStruct[1] = ipfsCidToBytes32(cid);
-        calldata = iface.encodeFunctionData('createProject', [projectStruct]);
-        batches[0][0][2] = calldata;
+        projectHash = ipfsCidToBytes32(cid);
       }
       const txSpin = output.spinner('Pinning metadata + creating proposal...');
       txSpin.start();
       const proposalCid = argv.dryRun ? undefined : await pinJson(serializeProposalMetadata(proposalMeta));
-      const descriptionHash = proposalCid ? ipfsCidToBytes32(proposalCid) : ethers.constants.HashZero;
-      const proposalTitle = stringToBytes(`Create project: ${argv.name}`);
-
+      const intent = makeIntent(projectHash, proposalCid ? ipfsCidToBytes32(proposalCid) : ethers.constants.HashZero);
       const contract = createWriteContract(hybridVotingAddr, 'HybridVotingNew', ctx.signer);
-      const result = await executeTx(
-        contract,
-        'createProposal',
-        [proposalTitle, descriptionHash, argv.duration, 2, batches, []],
-        { dryRun: argv.dryRun }
-      );
+      const result = await executeTx(contract, intent.method, intent.args, { dryRun: argv.dryRun });
       txSpin.stop();
 
       const proposalEvent = result.logs?.find(l => l.name === 'NewProposal' || l.name === 'NewHatProposal');
@@ -134,7 +127,8 @@ export const proposeHandler = {
           cap: argv.cap ? `${argv.cap} PT` : 'unlimited',
           voteDuration: `${argv.duration} minutes`,
           ipfsCid: proposalCid,
-          nextStep: `pop vote cast --proposal ${proposalId ?? '<id>'} --choice 0`,
+          expectedProjectId,
+          nextStep: `pop vote cast --type hybrid --proposal ${proposalId ?? '<id>'} --options 0 --weights 100`,
         },
       });
     } catch (err: any) {
