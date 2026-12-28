@@ -7,13 +7,16 @@ import {
 import { replay } from './cooperative.mjs';
 import { run } from './runner.mjs';
 import { FixtureProvider,LocalHttpProvider } from './providers.mjs';
+import { RemoteHttpProvider } from './providers-remote.mjs';
 import { planPoa,discoverCapabilities,auditPlan } from './poa-plan.mjs';
 
-const HELP=`Argus II — bounded research cooperative rehearsal (no live chain or financial activity)
+const HELP=`Argus II — bounded research cooperative (no live chain; optional hosted inference may incur charges)
 
   init --state DIR [--org NAME] [--members 3..5] [--config FILE]
-  run --state DIR [--steps N] [--provider fixture|local-http] [--endpoint URL --model NAME]
-  provider-check --state DIR --endpoint URL --model NAME
+  run --state DIR [--steps N] [--provider fixture|local-http|remote-http] [--endpoint URL --model NAME]
+    remote-http additionally requires --allow-external-inference [--token-limit-field max_completion_tokens|max_tokens]
+  provider-check --state DIR [--provider local-http|remote-http] --endpoint URL --model NAME
+    remote-http additionally requires --allow-external-inference [--token-limit-field max_completion_tokens|max_tokens]
   status --state DIR
   stop --state DIR
   resume --state DIR
@@ -23,10 +26,14 @@ const HELP=`Argus II — bounded research cooperative rehearsal (no live chain o
   poa-plan --state DIR [--cli /absolute/path/to/poa-cli/dist/index.js]
   chain-verify --state DIR --fixture FILE
   chain-replay --state DIR --fixture FILE --confirm-local-chain [--steps N] [--advance-test-clock]
-  local-run --state DIR --fixture FILE --confirm-local-chain [--steps N] [--advance-test-clock] [--provider fixture|local-http] [--endpoint URL --model NAME]
+  local-run --state DIR --fixture FILE --confirm-local-chain [--steps N] [--advance-test-clock] [--provider fixture|local-http|remote-http] [--endpoint URL --model NAME]
+    remote-http additionally requires --allow-external-inference [--token-limit-field max_completion_tokens|max_tokens]
 
 Default run uses a deterministic fixture; it is NOT an AI model or on-chain execution.
 Explicit local-http uses an owner-operated loopback model endpoint, no keys.
+Explicit remote-http uses owner-selected HTTPS, ARGUS_PROVIDER_API_KEY and a
+per-invocation opt-in to external research data transfer and possible charges.
+Do not use subscription sessions or existing API credentials implicitly.
 chain-replay is optional and only works with an independently provisioned,
 scope-verified fresh Anvil chain 31337. It executes only the rehearsal's fixed
 Poa lifecycle and verifies actual receipts. No live-chain adapter is included.`;
@@ -40,13 +47,27 @@ const opts={
  steps:{type:'string'},provider:{type:'string'},endpoint:{type:'string'},model:{type:'string'},
  file:{type:'string'},cli:{type:'string'},fixture:{type:'string'},
  'confirm-local-chain':{type:'boolean'},'advance-test-clock':{type:'boolean'},
+ 'allow-external-inference':{type:'boolean'},'token-limit-field':{type:'string'},
 };
 const flags={
- init:['state','org','members','config'],run:['state','steps','provider','endpoint','model'],
- 'provider-check':['state','endpoint','model'],status:['state'],stop:['state'],resume:['state'],'abandon-pending':['state'],export:['state','file'],import:['state','file'],
+ init:['state','org','members','config'],run:['state','steps','provider','endpoint','model','allow-external-inference','token-limit-field'],
+ 'provider-check':['state','provider','endpoint','model','allow-external-inference','token-limit-field'],status:['state'],stop:['state'],resume:['state'],'abandon-pending':['state'],export:['state','file'],import:['state','file'],
  'poa-plan':['state','cli'],'chain-verify':['state','fixture'],'chain-replay':['state','fixture','steps','confirm-local-chain','advance-test-clock'],
- 'local-run':['state','fixture','steps','confirm-local-chain','advance-test-clock','provider','endpoint','model'],
+ 'local-run':['state','fixture','steps','confirm-local-chain','advance-test-clock','provider','endpoint','model','allow-external-inference','token-limit-field'],
 };
+function selectProvider(values,{probe=false}={}){
+  const kind=values.provider??(probe?'local-http':'fixture');
+  if(kind==='remote-http')return new RemoteHttpProvider({endpoint:values.endpoint,model:values.model,
+    tokenLimitField:values['token-limit-field'],allowExternalInference:values['allow-external-inference']===true});
+  if(values['allow-external-inference']!==undefined||values['token-limit-field']!==undefined)
+    throw new Error('External inference flags only permitted with --provider remote-http');
+  if(kind==='local-http')return new LocalHttpProvider({endpoint:values.endpoint,model:values.model});
+  if(kind==='fixture'&&!probe){
+    if(values.endpoint||values.model)throw new Error('Fixture cannot accept an endpoint or model');
+    return new FixtureProvider();
+  }
+  throw new Error('Unknown provider; no arbitrary command/provider plugin execution');
+}
 async function main(argv){
   if(argv.length===0||argv[0]==='--help'||argv[0]==='help'){console.log(HELP);return;}
   const command=argv[0];if(!Object.hasOwn(flags,command))throw new Error('Unknown Argus II command');
@@ -66,17 +87,14 @@ async function main(argv){
     break;
   }
   case 'run':case 'local-run':{
-    const kind=values.provider??'fixture';
-    if(kind!=='fixture'&&kind!=='local-http')throw new Error('Unknown provider; no arbitrary command/provider plugin execution');
-    if(kind==='fixture'&&(values.endpoint||values.model))throw new Error('Fixture cannot accept an endpoint or model');
-    const provider=kind==='fixture'?new FixtureProvider():new LocalHttpProvider({endpoint:values.endpoint,model:values.model});
+    const provider=selectProvider(values);
     if(command==='local-run'){
       const {runLocalCooperative}=await import('./local-run.mjs');
       result=await runLocalCooperative(dir,readJson(need('fixture')),provider,{confirmLocalChain:values['confirm-local-chain']===true,advanceClock:values['advance-test-clock']===true,steps:int(values.steps,8,'steps')});
     }else result=await run(dir,provider,{steps:int(values.steps,8,'steps')});
     break;
   }
-  case 'provider-check':{loadState(dir);if(isStopped(dir))throw new Error('Owner stop is set');result=await new LocalHttpProvider({endpoint:values.endpoint,model:values.model}).probe();break;}
+  case 'provider-check':{loadState(dir);if(isStopped(dir))throw new Error('Owner stop is set');result=await selectProvider(values,{probe:true}).probe();break;}
   case 'status':{
     const cp=loadState(dir);result={stopped:isStopped(dir),mode:cp.config.mode,runId:cp.config.runId,actors:cp.config.actors.map(({id,address})=>({id,address})),limits:cp.config.limits,state:replay(cp)};break;
   }

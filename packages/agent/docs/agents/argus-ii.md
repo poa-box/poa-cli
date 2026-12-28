@@ -59,7 +59,7 @@ with distinct validated public addresses. A null address is an unbound rehearsal
 not a claim of an on-chain identity. No private keys or API credentials are accepted
 in the config. The local chain manifest below supplies only disposable test addresses.
 
-## 2. Replace the inference provider without transferring credentials
+## 2. Replace the inference provider without sharing wallet credentials
 
 For genuine model inference, start an owner-operated OpenAI-compatible local inference
 server, with a model you have independently installed or authorized. No server or model
@@ -77,12 +77,115 @@ node "$ARGUS" run --state "$HOME/argus-ii-rehearsal" --steps 4 \
 `provider-check` only lists the advertised local model; it does not verify that the
 server performs inference, respects output limits or produces valid structured decisions.
 The next explicitly bounded run exercises those paths. The server must support single
-text-only JSON-object responses, max_tokens and a normal stop finish reason. No
-credentials, remote URLs, redirects, tools, shell commands or model-controlled endpoints
-are supported. A local network proxy may itself use a hosted provider: we cannot verify
-or control its actual cost, so the operator must establish how its inference is funded.
-A ChatGPT subscription is not interchangeable with API credits. This implementation does
-not access subscription tokens, Codex/Claude credentials or external APIs.
+text-only JSON-object responses, max_tokens and a normal stop finish reason. The
+loopback provider accepts no credentials, remote URLs, redirects, tools, shell commands
+or model-controlled endpoints. A local network proxy may itself use a
+hosted provider: the operator must establish how its inference is funded. Prefer a
+verified on-device server if no external data transfer or paid compute has been
+approved. For example, [Ollama's documented compatibility API](https://docs.ollama.com/api/openai-chat-completions)
+supports the local chat route and JSON responses. Argus does not download models,
+authenticate cloud sessions or start servers; choose an installed compatible model.
+
+### Optional owner-donated hosted API inference
+
+If the operator has separately approved **sending the bounded research context to
+a particular hosted service** and consuming their API allowance/credits, the remote
+provider supports HTTPS Chat Completions. It is disabled by default. The operator
+chooses the endpoint and model on every invocation; no guessing, credential lookup,
+automatic provider discovery, fallback or retry is performed. It does not use an
+existing ChatGPT, Codex, Claude, employer, or other API credential by default.
+
+Use a dedicated **personal** project/credential, never a workplace account or secret
+shared with agent wallets. Verify data-handling terms, actual available credits,
+model availability, billing limits and the project's rate/service tier before
+launching. Avoid auto-recharge or other paid billing if additional spending has not
+been authorized. Provider-call and output-token limits are not a guaranteed dollar
+spending cap; the service may charge for failed or interrupted requests and is
+responsible for enforcing its own token and credit limits.
+
+For OpenAI specifically, API and ChatGPT billing are
+[separate](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform).
+Eligible Pro and Business subscribers can independently claim
+[subscription-linked API promotional credits](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions)
+in Settings → Billing. Check that the grant is active in the correct **personal API
+organization** and review its balance. An active grant does not require adding a
+payment method; the displayed amount can be prorated. Do not assume a subscription
+has activated credits, and do not add payment or auto-recharge merely to launch
+Argus. The provider does not claim or verify billing benefits.
+
+Example **after** authorizing an existing API credential and the external requests;
+run in a private interactive terminal from the CLI checkout:
+
+```sh
+ARGUS="$PWD/packages/agent/scripts/argus2/cli.mjs"
+STATE="$HOME/argus-ii-model-smoke"
+# Fresh private state; configure maxProviderCalls:1 for a one-call-only smoke if desired.
+node "$ARGUS" init --state "$STATE" --members 3
+# Operator-selected exact route and a model confirmed by the provider:
+ENDPOINT="https://api.openai.com/v1/chat/completions"
+MODEL="YOUR_AUTHORIZED_MODEL"
+# Type the dedicated key at the hidden prompt; never paste it into a command,
+# commit it, put it in an agent .env/brain, or send it to another person.
+set +x
+printf 'Dedicated hosted inference API key: '
+read -r -s ARGUS_PROVIDER_API_KEY
+printf '\n'
+export ARGUS_PROVIDER_API_KEY
+
+node "$ARGUS" provider-check --state "$STATE" --provider remote-http \
+  --endpoint "$ENDPOINT" --model "$MODEL" --allow-external-inference
+```
+
+Only after reviewing the probe and funding authorization, run a single small
+inference step in the same terminal:
+
+```sh
+node "$ARGUS" run --state "$STATE" --steps 1 --provider remote-http \
+  --endpoint "$ENDPOINT" --model "$MODEL" --allow-external-inference
+unset ARGUS_PROVIDER_API_KEY
+node "$ARGUS" status --state "$STATE"
+```
+
+Both invocations require explicit opt in. The probe requests only the sibling
+`/models` listing with the dedicated key and reports the selected model; it makes
+no completion and proves neither inference compatibility nor funding. Review
+the resulting journal/usage before authorizing additional steps. A provider lacking
+a model-list route may not support the optional probe; do not mistake that for
+inference validation. Use the same provider flags with the disposable Poa
+`local-run` command below if you have independently authorized both remote
+inference and the local-chain experiment. A real provider call is deliberately
+not included in tests. The TLS mock generates its own temporary certificate
+using the system `openssl`; run the regression suite with
+`node --test packages/agent/test/argus2/*.node.mjs` from the repository root
+after dependency installation.
+
+The adapter always requests one non-streaming JSON completion, no tools, and
+`store:false` where supported. It validates the action's closed schema locally
+and rejects tool/function calls, refusal, truncation, missing usage or over-limit
+reported completion tokens. It defaults to the current OpenAI
+[`max_completion_tokens` field](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create),
+which covers generated reasoning as well as visible text. Choose
+`--token-limit-field max_tokens` explicitly for a compatible legacy gateway;
+never retry with a different token limit automatically. A model that cannot
+return a complete decision within the selected call/output limits must fail
+rather than have its ceiling silently raised. HTTPS validation, response-size
+limits and abort deadlines are enforced by the host; the provider may finish
+server-side work after cancellation. Request-body storage flags cannot guarantee
+a service's retention or routing policy.
+
+A signed-in Codex CLI can be used **manually** for a separately reviewed research
+task with an owner-approved workspace and permissions (see the
+[official isolated read-only example](https://developers.openai.com/cookbook/examples/codex/code_modernization)).
+Codex is a tool-enabled agent, not this text-only provider: invoking it as an
+untrusted delegate could expose files, tools, or credentials that the model must
+not receive. Do not turn the installed signed-in Codex session or a browser token
+into a server for Argus. The
+[official Sign in with ChatGPT open-source flow](https://developers.openai.com/siwc/quickstart)
+is a possible future separately authorized integration; its present
+[preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+do not allow setting the required completion-token ceiling, and require proper
+OAuth consent, lifecycle and token storage. No such OAuth integration, session
+reuse, or automatic Codex delegation is implemented here.
 
 The **provider interface** is a vetted host-side object with a fixed label and
 `generate(request, { signal }) -> { result, usage }`. A model receives only its own
