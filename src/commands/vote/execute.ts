@@ -18,7 +18,7 @@
  * Safety layers, in order:
  *   1. subgraph state gate (already executed / failed / still active)
  *   2. callStatic.announceWinner probe (skippable with --no-preflight) —
- *      catches would-revert BEFORE gas is burned
+ *      detects outer reverts, not caught inner failures
  *   3. receipt log scan — the Executor catches failed sub-calls and emits
  *      CallFailed/ProposalExecutionFailed while the OUTER tx succeeds, so
  *      "tx mined" alone is not success
@@ -39,7 +39,7 @@ import { getWriteContext, confirmWrite, finishWrite, withIdempotency } from '../
 import { CliError } from '../../lib/errors';
 import { EXIT } from '../../lib/exit-codes';
 import * as output from '../../lib/output';
-import { resolveProposalId, announceWinnerProbe, parseAnnounceReceipt } from './helpers';
+import { resolveProposalId, announceWinnerProbe, parseAnnounceReceipt, reviewedAnnouncementGasLimit } from './helpers';
 
 interface ExecuteArgs {
   org: string;
@@ -50,6 +50,7 @@ interface ExecuteArgs {
   'dry-run'?: boolean;
   yes?: boolean;
   preflight?: boolean;
+  'gas-limit'?: number;
   'idempotency-key'?: string;
   'no-idempotency'?: boolean;
 }
@@ -57,6 +58,7 @@ interface ExecuteArgs {
 export const executeHandler = {
   builder: (yargs: Argv) => yargs
     .option('proposal', { type: 'string', demandOption: true, describe: 'Proposal ID (number) or fuzzy title query' })
+    .option('gas-limit', { type: 'number', describe: 'Reviewed direct EOA gas cap (50000–8000000); disables sponsorship for this announcement' })
     .option('idempotency-key', { type: 'string', describe: 'Task #375 (HB#217) idempotency cache.' })
     .option('no-idempotency', { type: 'boolean', default: false, describe: 'Bypass the idempotency cache.' })
     .example('pop vote execute --proposal 12 --yes', 'Finalize proposal #12 non-interactively (destructive — --yes required)'),
@@ -66,6 +68,7 @@ export const executeHandler = {
     spin.start();
 
     try {
+      const gasLimit = reviewedAnnouncementGasLimit(argv.gasLimit);
       const ctx = await getWriteContext(argv);
       const hybridVotingAddress = ctx.modules?.hybridVotingAddress;
       if (!hybridVotingAddress) {
@@ -168,6 +171,7 @@ export const executeHandler = {
         action: 'announceWinner — finalizes the vote and executes the winning option\'s calls',
         org: argv.org,
         chain: ctx.networkName,
+        ...(gasLimit !== undefined ? { gasLimit, gasTransport: 'explicit direct EOA (not sponsored)' } : {}),
       }, { destructive: true, actionLabel: 'About to finalize proposal' });
 
       const run = async (): Promise<Record<string, any>> => {
@@ -177,7 +181,7 @@ export const executeHandler = {
           contract,
           'announceWinner',
           [proposalId],
-          { dryRun: argv.dryRun }
+          { dryRun: argv.dryRun, ...(gasLimit !== undefined ? { gasLimit, directOnly: true } : {}) }
         );
         txSpin.stop();
 
@@ -197,7 +201,7 @@ export const executeHandler = {
               receiptOutcome,
               note: 'The proposal was finalized but inner execution reverted. ' +
                 'Gas was burned. Diagnose by inspecting the CallFailed events in the tx, ' +
-                'reconcile current proposal state and timing. Retry only if a fresh simulation confirms the same proposal is still executable; otherwise repropose.',
+                'reconcile current proposal state and timing. A low estimate can reflect a caught failure; a reviewed --gas-limit may be needed for a direct retry. Do not retry automatically. Retry only if fresh evidence confirms this proposal is executable; otherwise repropose.',
             });
             process.exit(EXIT.TX_FAILED);
           }

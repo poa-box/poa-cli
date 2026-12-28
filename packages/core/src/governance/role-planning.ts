@@ -401,3 +401,28 @@ export function validateRolePlanFreshness(plan: RoleConfigurationPlan, current: 
   return next.status !== 'ready' ? next : next.data.fingerprint !== plan.fingerprint
     ? governancePlanBlocked(new Error('STALE_ROLE_PLAN'), next.consequences) : next;
 }
+
+/** Add the live Executor-compatible outer action to a reviewed pure creation
+ * plan. The fingerprint commits exact checked calldata and changes when another
+ * subject allocation or implementation upgrade makes it stale. Existing role
+ * configuration and legacy executor plans retain their original encoding. */
+export async function resolveRoleCreationPlan<T extends { batch: ExecutionCall[]; fingerprint: string; createsSubject: boolean; subjectId?: string }>(
+  result: PlanResult<T>, provider: import('./checked-authority').CheckedCreationProvider, scope: PlanScope, blockTag: number,
+): Promise<PlanResult<T>> {
+  if (result.status !== 'ready' || !result.data.createsSubject) return result;
+  try {
+    const { resolveAuthorityCreationCall } = await import('./checked-authority');
+    if (!scope.contract || !scope.contracts?.executor || !scope.contracts.hybridVoting) throw new Error('ROLE_CREATION_SCOPE_REQUIRED');
+    const raw = result.data.batch[0];
+    const call = await resolveAuthorityCreationCall(provider, { membershipAuthority: scope.contract, executor: scope.contracts.executor,
+      hybridVoting: scope.contracts.hybridVoting }, raw, blockTag, result.data.subjectId);
+    if (call === raw) return result;
+    const batch = [call, ...result.data.batch.slice(1)];
+    const fingerprint = ethers.utils.id(JSON.stringify([result.data.fingerprint, batch]));
+    return { ...result, data: { ...result.data, batch, fingerprint }, consequences: [...result.consequences,
+      { code: 'CHECKED_SUBJECT_CREATION_RACE', values: { executionStable: false } }] };
+  } catch (error) {
+    if ((error as Error)?.name === 'AbortError') throw error;
+    return governancePlanBlocked(error, result.consequences);
+  }
+}

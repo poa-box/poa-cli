@@ -54,17 +54,21 @@ test('public read adapter exposes only allowlisted reads and preserves exact JSO
     now: () => 1001,
     fetch: async (url, options) => {
       const body = JSON.parse(options.body); captured.push({ url, body });
-      const results = { eth_chainId: '0x64', eth_getBlockByNumber: { number: '0x64', hash: f.config.block.hash, timestamp: '0x3e8' }, eth_call: '0x' };
+      const results = { eth_chainId: '0x64', eth_getBlockByNumber: { number: '0x64', hash: f.config.block.hash, timestamp: '0x3e8' }, eth_call: '0x', eth_getCode: '0x6000', eth_getStorageAt: ethers.constants.HashZero };
       assert(body.method in results);
       return { ok: true, json: async () => ({ jsonrpc: '2.0', id: body.id, result: results[body.method] }) };
     },
   });
-  assert.deepEqual(Object.keys(adapter.sources.rpc.provider).sort(), ['call', 'getBlock', 'getNetwork', 'getTransaction', 'getTransactionReceipt']);
+  assert.deepEqual(Object.keys(adapter.sources.rpc.provider).sort(), ['call', 'getBlock', 'getCode', 'getNetwork', 'getStorageAt', 'getTransaction', 'getTransactionReceipt']);
   assert.equal(adapter.publishDocument, undefined); assert.equal(adapter.send, undefined);
   assert.deepEqual(await adapter.sources.rpc.provider.getNetwork(), { chainId: 100 });
   assert.equal((await adapter.sources.rpc.provider.getBlock(100)).timestamp, 1000);
   await adapter.sources.rpc.provider.call({ to: f.scope.contract, data: '0x', value: '1' }, 100);
   assert.deepEqual(captured[2].body.params, [{ to: f.scope.contract, data: '0x' }, '0x64']);
+  assert.equal(await adapter.sources.rpc.provider.getCode(f.scope.contracts.executor, 100), '0x6000');
+  assert.equal(await adapter.sources.rpc.provider.getStorageAt(f.scope.contracts.executor, ethers.constants.HashZero, 100), ethers.constants.HashZero);
+  assert.deepEqual(captured[3].body.params, [f.scope.contracts.executor, '0x64']);
+  assert.deepEqual(captured[4].body.params, [f.scope.contracts.executor, ethers.constants.HashZero, '0x64']);
   assert(captured.every(row => !row.body.method.includes('send') && !row.body.method.includes('sign')));
   assert.throws(() => createReadOnlyAdapter({ privateKey: 'forbidden' }, { fetch() {}, now: () => 1 }), /UNSUPPORTED_PUBLIC_INPUT/);
 });

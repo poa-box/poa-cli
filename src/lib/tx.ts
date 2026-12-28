@@ -47,11 +47,14 @@ export interface TxOptions {
   gasLimit?: number;
   value?: ethers.BigNumber;
   sponsored?: SponsoredConfig;
+  /** Explicit host choice: enforce direct EOA gas limit instead of UserOp sponsorship. */
+  directOnly?: boolean;
 }
 
 /** Explicit Wallet flags own account selection; env supplies routing and org policy.
  * Nonexportable signers retain explicit config and core enforces account equality. */
 export function resolveTransactionSponsorship(signer: ethers.Signer, options: TxOptions = {}): SponsoredConfig | undefined {
+  if (options.directOnly) return undefined;
   if (options.sponsored) return options.sponsored;
   return resolveSponsoredConfigWithEnv(signer instanceof ethers.Wallet ? { ...process.env, POP_PRIVATE_KEY: signer.privateKey } : process.env);
 }
@@ -64,7 +67,7 @@ function withCliEnv(options: TxOptions): CoreTxOptions {
     // dry-run short-circuit, so a malformed POP_HAT_ID yields a classified
     // TxResult on live writes and never touches --dry-run (pre-extraction
     // ordering — resolveSponsoredConfig ran inside executeTx's try block).
-    sponsored: options.sponsored || (() => resolveSponsoredConfig()),
+    sponsored: options.directOnly ? undefined : options.sponsored || (() => resolveSponsoredConfig()),
     sponsoredSend: {
       bundlerUrl: process.env.POP_BUNDLER_URL || undefined,
       pimlicoApiKey: process.env.PIMLICO_API_KEY || undefined,

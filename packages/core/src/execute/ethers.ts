@@ -62,6 +62,8 @@ export interface TxResult {
   /** Dry-run fields (set when options.dryRun is true; no tx is sent) */
   dryRun?: boolean;
   gasEstimate?: string;
+  /** Explicit direct transaction cap, if supplied by the host. */
+  gasLimit?: string;
   calldata?: string;
   to?: string;
   method?: string;
@@ -379,12 +381,17 @@ export async function executeContractTx(
       value: options.value,
     });
 
+    if (options.gasLimit !== undefined && (!Number.isSafeInteger(options.gasLimit) || options.gasLimit <= 0 || gasEstimate.gt(options.gasLimit))) {
+      return { success: false, errorCode: 'GAS_ESTIMATION_FAILED',
+        error: 'Explicit gas limit is invalid or below the current gas estimate. No transaction sent.' };
+    }
     if (options.dryRun) {
       const calldata = contract.interface.encodeFunctionData(method, args);
       return {
         success: true,
         dryRun: true,
         gasEstimate: gasEstimate.toString(),
+        ...(options.gasLimit !== undefined ? { gasLimit: String(options.gasLimit) } : {}),
         calldata,
         to: contract.address,
         method,

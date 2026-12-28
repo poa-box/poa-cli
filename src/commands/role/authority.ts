@@ -2,6 +2,7 @@ import type { Argv } from 'yargs';
 import { ethers } from 'ethers';
 import { buildAuthorityAction, AuthorityMethod } from '@poa-box/core/tx/authority';
 import { buildGovernanceProposal } from '@poa-box/core/tx/governance';
+import { resolveAuthorityCreationCall } from '@poa-box/core/governance/checked-authority';
 import { getWriteContext, confirmWrite, finishWrite } from '../../lib/command';
 import { requireModule } from '../../lib/resolve';
 import { executeTx } from '../../lib/tx';
@@ -36,18 +37,30 @@ export function authorityHandler(spec: AuthorityActionSpec) {
       let proposalTitle = `MembershipAuthority: ${spec.method} ${argv.subject ?? argv.name ?? ''}`.trim();
       while (ethers.utils.toUtf8Bytes(proposalTitle).length > 256) proposalTitle = Array.from(proposalTitle).slice(0, -1).join('');
       let intent = action;
+      const raw = { target: address, value: '0', calldata: new ethers.utils.Interface(action.abi).encodeFunctionData(action.method, action.args) };
+      const createsSubject = governance && ['createRole', 'createGroup'].includes(spec.method);
+      const resolveCreation = async () => {
+        const block = await ctx.provider.getBlock('latest');
+        if (!block?.hash) throw new Error('LIVE_BLOCK_UNAVAILABLE');
+        const resolved = await resolveAuthorityCreationCall(ctx.provider, { membershipAuthority: address,
+          executor: requireModule(ctx.modules, 'executorAddress'), hybridVoting: requireModule(ctx.modules, 'hybridVotingAddress') }, raw, block.number);
+        if ((await ctx.provider.getBlock(block.number))?.hash !== block.hash) throw new Error('STALE_ROLE_PLAN');
+        return resolved;
+      };
+      const executionCall = createsSubject ? await resolveCreation() : raw;
       if (governance) {
         const votingAddress = requireModule(ctx.modules, 'hybridVotingAddress');
         intent = buildGovernanceProposal({
           votingAddress, votingAbiName: 'HybridVotingNew', orgId: ctx.orgId,
           title: proposalTitle, descriptionHash: ethers.constants.HashZero,
           durationMinutes: argv.duration, numOptions: 2, hatIds: [],
-          batches: [[{ target: address, value: 0, calldata: new ethers.utils.Interface(action.abi).encodeFunctionData(action.method, action.args) }], []],
+          batches: [[executionCall], []],
           domain: 'role', action: spec.method, summary: { authority: address, args: actionArgs },
         });
       }
-      await confirmWrite(argv, { authority: address, action: spec.method, args: details, via: governance ? 'governance proposal' : 'direct authority transaction' },
+      await confirmWrite(argv, { authority: address, action: spec.method, args: details, via: governance ? 'governance proposal' : 'direct authority transaction', ...(createsSubject ? { creationCall: JSON.stringify(executionCall) } : {}) },
         { destructive: spec.destructive, actionLabel: spec.method });
+      if (createsSubject && JSON.stringify(await resolveCreation()) !== JSON.stringify(executionCall)) throw new Error('STALE_ROLE_PLAN');
       const contract = new ethers.Contract(intent.to, intent.abi, ctx.signer);
       const result = await executeTx(contract, intent.method, intent.args, { dryRun: argv.dryRun });
       const pending = result.logs?.find(log => log.name === 'PendingActionCreated')?.args;
@@ -57,7 +70,7 @@ export function authorityHandler(spec: AuthorityActionSpec) {
           pendingId: pending?.pendingId?.toString() ?? argv.pending, activatesAt: pending?.activatesAt?.toString(),
           proposalId: result.logs?.find(l => l.name === 'NewProposal')?.args?.id?.toString(),
           ...(governance && ['createRole', 'createGroup'].includes(spec.method) ? { phase: 'creation', account: ctx.address,
-            creationCall: { target: address, value: '0', calldata: new ethers.utils.Interface(action.abi).encodeFunctionData(action.method, action.args) },
+            creationCall: executionCall,
             nextStep: 'After execution, use role continuation with --creation-tx, --account and --creation-calldata to resolve the actual subject ID.' } : {}) } });
     },
   };

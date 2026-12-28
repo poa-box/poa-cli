@@ -6,6 +6,7 @@ import { ProtocolQuery, readIndexedSingletonFacts } from '../reads/protocol';
 import { decodeCanonicalCall, ExactOperationIdentity, ExactTransactionExecution, exactTransactionCall, ProvenanceFreshness, ProvenanceProvider, readCanonicalTransaction } from '../reads/provenance';
 import { normalizeSubjectId } from '../authority/ids';
 import { ExecutionCall } from '../tx/governance';
+import { decodeAuthorityCreation, subjectReturnHash } from './checked-authority';
 
 const DOCUMENT = `query RoleContinuation($orgId: ID!, $id: String!, $block: Block_height) {
   _meta(block: $block) { block { number hash timestamp } }
@@ -63,9 +64,7 @@ export async function readRoleContinuation(input: RoleContinuationInput): Promis
   const voting = new ethers.utils.Interface(getAbi('HybridVotingNew'));
   const executor = new ethers.utils.Interface(getAbi('Executor'));
   const expected = input.creationCall;
-  if (!same(expected.target, scope.contract) || !ethers.BigNumber.from(expected.value).isZero()) throw new Error('EXACT_ROLE_CREATION_CALL_REQUIRED');
-  const create = decodeCanonicalCall(authority, expected.calldata);
-  if (!['createRole', 'createGroup'].includes(create.name)) throw new Error('EXACT_ROLE_CREATION_CALL_REQUIRED');
+  const { create, expectedReturnHash } = decodeAuthorityCreation(expected, scope.contracts);
   const creation = (await readCanonicalTransaction({ source: rpcSource, provider,
     transactionHash: input.creationTransactionHash, freshness })).data;
   const call = exactTransactionCall(creation, scope.chainId, { ...input.creationOperation,
@@ -132,9 +131,10 @@ export async function readRoleContinuation(input: RoleContinuationInput): Promis
     || successes[0].id.toString() !== proposalId || !successes[0].winningIdx.isZero() || !successes[0].numCalls.eq(1)
     || batches.length !== 1 || batches[0].proposalId.toString() !== proposalId || !batches[0].calls.eq(1)
     || calls.length !== 1 || calls[0].proposalId.toString() !== proposalId || !calls[0].index.isZero()
-    || !same(calls[0].target, scope.contract) || !calls[0].value.isZero() || created.length !== 1) throw new Error('EXACT_ROLE_EXECUTION_EVENTS_REQUIRED');
+    || !same(calls[0].target, expected.target) || !calls[0].value.isZero() || created.length !== 1) throw new Error('EXACT_ROLE_EXECUTION_EVENTS_REQUIRED');
   const subject = created[0], kind = create.name === 'createRole' ? 'Role' : 'Group';
   const subjectId = normalizeSubjectId(subject.subjectId.toString());
+  if (expectedReturnHash !== undefined && !same(expectedReturnHash, subjectReturnHash(subjectId))) throw new Error('CHECKED_SUBJECT_ID_MISMATCH');
   if (subject.kind !== (kind === 'Role' ? 0 : 1) || subject.name !== create.args[0]
     || !same(subject.metadataCID, create.args[1]) || !ethers.BigNumber.from(subject.maxMembers).eq(kind === 'Role' ? create.args[3] : 0)
     || !subjects.some(s => normalizeSubjectId(s.subjectId) === subjectId && s.kind === kind)) throw new Error('FRESH_CREATED_SUBJECT_REQUIRED');

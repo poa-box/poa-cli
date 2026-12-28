@@ -6,6 +6,7 @@ import type { SubjectCreationProposal } from '../authority/ids';
 import { IndexedRow, ProtocolQuery, readIndexedSingletonFacts } from '../reads/protocol';
 import { decodeCanonicalCall, exactTransactionCall, ProvenanceFreshness, ProvenanceProvider, readCanonicalTransaction, requireProvenanceFreshness } from '../reads/provenance';
 import { validateGovernanceBatches } from './capabilities';
+import { decodeAuthorityCreation } from './checked-authority';
 
 /** Existing serving fields only. Exact known ID, never a recent-feed lookup. */
 const proposalDocument = `query RecoverSubjectCreation($orgId: ID!, $id: String!, $block: Block_height) {
@@ -122,6 +123,11 @@ export async function readSubjectCreationProvenance(input: {
         const decoded = decodeCanonicalCall(authority, item.calldata);
         if (decoded.name === 'createRole' || decoded.name === 'createGroup') creations.push({ optionIndex, callIndex, kind: decoded.name === 'createRole' ? 'Role' : 'Group' });
         else if (!safeAuthorityMethods.has(decoded.name)) throw new Error('INDIRECT_SUBJECT_ALLOCATION_UNPROVEN');
+      } else if (scope.contracts.executor && same(item.target, scope.contracts.executor)
+        && item.calldata.slice(0, 10).toLowerCase() === new ethers.utils.Interface(getAbi('Executor')).getSighash('checkedCall').toLowerCase()) {
+        // Scope is bound independently to the indexed organization above.
+        const { create } = decodeAuthorityCreation(item, { membershipAuthority: scope.contracts.membershipAuthority, executor: scope.contracts.executor });
+        creations.push({ optionIndex, callIndex, kind: create.name === 'createRole' ? 'Role' : 'Group' });
       } else if (same(item.target, scope.contract)) {
         const decoded = decodeCanonicalCall(voting, item.calldata);
         if (!['setConfig', 'setClasses', 'addHatToClass', 'removeHatFromClass', 'setClassSubject', 'pause', 'unpause'].includes(decoded.name)) throw new Error('INDIRECT_SUBJECT_ALLOCATION_UNPROVEN');
