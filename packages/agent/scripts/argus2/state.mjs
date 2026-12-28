@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { validateResearchCorpus } from './research-corpus.mjs';
 
 export const VERSION = 1;
 export const DEFAULT_MISSION = 'Investigate accountable, portable AI research cooperatives: independent inference providers, durable memory and legitimate revenue experiments. Compute is donated, not bought or charged internally. Never perform real transactions, obtain credentials, bypass owner controls, or contact third parties. Research hypotheses, reproducible tests and proposals only.';
@@ -33,14 +34,18 @@ function exactKeys(o, keys, label) {
   assert(o && typeof o === 'object' && !Array.isArray(o), 'Invalid '+label);
   assert(Object.keys(o).sort().join(',') === [...keys].sort().join(','), 'Unexpected or missing fields in '+label);
 }
-export function newConfig({ org = 'Argus II', members = 3, limits = {}, mission = DEFAULT_MISSION, identities, runId = randomUUID() } = {}) {
+export function newConfig({ org = 'Argus II', members = 3, limits = {}, mission = DEFAULT_MISSION, identities, researchCorpus, runId = randomUUID() } = {}) {
   if (!Number.isInteger(members) || members < 3 || members > 5) throw new Error('Require 3–5 independent actors.');
   const actors = identities ?? PERSONAS.slice(0,members).map(([id,persona])=>({id,persona,address:null}));
-  const config = { version: VERSION, runId, org, mission, actors, limits: { ...DEFAULT_LIMITS, ...limits }, mode: 'local-rehearsal', donatedCompute: true };
+  const config = { version: VERSION, runId, org, mission, actors, limits: { ...DEFAULT_LIMITS, ...limits }, mode: 'local-rehearsal', donatedCompute: true,
+    ...(researchCorpus===undefined?{}:{researchCorpus}) };
   validateConfig(config); return config;
 }
 export function validateConfig(c) {
-  exactKeys(c,['version','runId','org','mission','actors','limits','mode','donatedCompute'],'config');
+  // Old checkpoints (no public corpus) retain their exact schema and hash.
+  exactKeys(c,['version','runId','org','mission','actors','limits','mode','donatedCompute',
+    ...(Object.hasOwn(c??{},'researchCorpus')?['researchCorpus']:[])],'config');
+  if(Object.hasOwn(c,'researchCorpus'))validateResearchCorpus(c.researchCorpus);
   assert(c.version===VERSION && c.mode==='local-rehearsal' && c.donatedCompute===true,'Unsupported state version or mode');
   assert(typeof c.runId==='string' && /^[a-zA-Z0-9_-]{8,80}$/.test(c.runId),'Invalid run ID');
   boundedText(c.org,'organization',120); boundedText(c.mission,'mission',4000);

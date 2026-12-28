@@ -29,6 +29,9 @@ export class FixtureProvider {
       : {decision:'reject',rationale:'The initial submission lacks a concrete adversarial case and a fail-closed availability test. Revise the test protocol before accepting the note.'};break;
     default:throw new Error('Unexpected fixture request');
     }
+    // Only the scripted corpus fixture exercises citation linkage; the
+    // reference does not mean this deterministic test double read a source.
+    if(request.researchEvidence)result={...result,citations:request.researchEvidence.excerptIds.slice(0,1)};
     return {result:validateResult(a,result),usage:null};
   }
 }

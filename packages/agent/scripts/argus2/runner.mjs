@@ -31,7 +31,8 @@ export async function run(dir,provider,{steps=8,wallBudgetMs,coordinatorToken}={
         // No IO before validating the deterministic action and fixed prompt.
         const request=buildRequest(cp.config,s,action);
         const requestId=requestIdFor(cp.config,s,action);
-        appendEvent(cp,'inference.requested',{requestId,action,provider:provider.label});
+        appendEvent(cp,'inference.requested',{requestId,action,provider:provider.label,
+          ...(request.researchEvidence?{researchEvidence:request.researchEvidence}:{})});
         s=replay(cp);
         saveState(dir,cp);
         // Owner can create STOP while the generation is in flight. Check before
@@ -48,7 +49,7 @@ export async function run(dir,provider,{steps=8,wallBudgetMs,coordinatorToken}={
           const response=await Promise.race([provider.generate(request,{signal:controller.signal}),abort]);
           if(isStopped(dir))return finish('owner-stopped-pending-inference');
           if(controller.signal.aborted||Date.now()-started>=wall)return finish('wall-time-limit-pending-inference');
-          const result=validateResult(action,response.result);
+          const result=validateResult(action,response.result,request.researchEvidence?.excerptIds??null);
           const usage=validateUsage(response.usage);
           // Apply on a detached copy; partial validation cannot corrupt current
           // persisted state. Commit result and action together in one atomic file.
