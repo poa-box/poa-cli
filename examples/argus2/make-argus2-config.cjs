@@ -10,7 +10,7 @@ function makeConfig(manifest) {
   const allowed = new Set(['name','deployerUsername','deployerAddress','agents','autoUpgrade','deploymentTarget']);
   if (Object.keys(manifest).some(key => !allowed.has(key))) throw new Error('Unknown field; only public manifest data is allowed');
   if (typeof manifest.name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 -]{2,47}$/.test(manifest.name)) throw new Error('Provide a fresh public organization name (3–48 simple characters)');
-  if (typeof manifest.deployerUsername !== 'string' || !/^[a-z0-9_]{3,24}$/.test(manifest.deployerUsername)) throw new Error('Provide the actual deployer username');
+  if (typeof manifest.deployerUsername !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(manifest.deployerUsername)) throw new Error('Provide the actual deployer username');
   function address(value) {
     if (typeof value !== 'string' || !isAddress(value) || value.toLowerCase() === ethers.constants.AddressZero) throw new Error('Invalid nonzero public wallet address');
     return getAddress(value);
@@ -24,7 +24,7 @@ function makeConfig(manifest) {
   if (manifest.deploymentTarget === 'current-mirror' && !manifest.autoUpgrade) throw new Error('Current live v21 stack rejects static deployment; use mirror or rehearse candidate locally');
   const config = {
     orgName: manifest.name,
-    deployerUsername: manifest.deployerUsername,
+    deployerUsername: manifest.deployerUsername.toLowerCase(),
     description: 'Autonomous research cooperative. Donated compute; bounded experiments and public evidence.',
     autoUpgrade: manifest.autoUpgrade,
     hybridVoting: { thresholdPct: 51, quorum: 2, classes: [{ strategy: 'DIRECT', slicePct: 100, quadratic: false, subjectIds: [] }] },

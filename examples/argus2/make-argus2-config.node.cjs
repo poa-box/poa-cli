@@ -22,3 +22,8 @@ test('real CLI entrypoint writes once, refuses overwrite, keeps contents and res
   assert.notEqual(cmd().status,0);assert.deepEqual(fs.readFileSync(output),data);
  } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('actual registry username syntax is normalized rather than narrowed arbitrarily',()=>{
+ for(const name of ['A','Hudson-Headley','A'.repeat(64)])assert.equal(makeConfig({...m,deployerUsername:name}).deployerUsername,name.toLowerCase());
+ for(const name of ['','a'.repeat(65),'a b','badé'])assert.throws(()=>makeConfig({...m,deployerUsername:name}));
+});
