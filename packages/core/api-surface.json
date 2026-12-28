@@ -463,6 +463,9 @@
     "stringToBytes32",
     "toChecksumAddress"
   ],
+  "encoding/canonical-call": [
+    "decodeCanonicalCall"
+  ],
   "encoding/cid": [
     "CidCodecOptions",
     "bytes32ToCidV0",

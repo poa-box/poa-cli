@@ -1,7 +1,7 @@
 import { ethers } from 'ethers';
 import { getAbi } from '../contracts';
 import { classifySubjectId, normalizeSubjectId } from '../authority/ids';
-import { decodeCanonicalCall } from '../reads/provenance';
+import { decodeCanonicalCall } from '../encoding/canonical-call';
 import { getImplementation } from '../version';
 import type { ExecutionCall } from '../tx/governance';
 
