@@ -152,8 +152,68 @@ function requireTxSuccess(result: TxResult): void {
   throw error;
 }
 
-export async function registerUsername(registry: ethers.Contract, signer: ethers.Wallet, username: string): Promise<{ txHash?: string }> {
-  if (await usernameState(registry, signer.address, username) === 'already_registered') return {};
+type UsernameRegistrationScope = {
+  organizationChain: number;
+  usernameChain: number;
+  provider: ethers.providers.JsonRpcProvider;
+  /** Only set from an operator-supplied --username-chain, not the home-chain default. */
+  explicitUsernameChain: boolean;
+  /** Stored public profile address, or explicit verified --address for legacy profiles. */
+  expectedAddress?: string;
+};
+
+export function checkUsernameJournal(chainId: number, address: string): void {
+  assertResolvedJournal(chainId, address);
+}
+
+/**
+ * This narrow scope is for UniversalAccountRegistry.registerAccount only.
+ * The ordinary CLI createSigner profile-chain guard is NEVER bypassed or
+ * relaxed. Use the already profile-bound organization wallet, and connect it
+ * to the checked username provider only inside the registration transaction
+ * below, after explicit lifecycle confirmation. No new key/profile is created.
+ */
+export async function checkUsernameRegistrationScope(
+  registry: ethers.Contract, organizationSigner: ethers.Wallet, scope: UsernameRegistrationScope,
+): Promise<void> {
+  assertCanWrite(false);
+  requirePoaChain(scope.organizationChain);
+  requirePoaChain(scope.usernameChain);
+  const address = ethers.utils.getAddress(organizationSigner.address);
+  if (process.env.POP_ENV_FILE !== undefined && scope.usernameChain !== scope.organizationChain) {
+    if (!scope.explicitUsernameChain) {
+      throw new Error(`Cross-chain username registration needs explicit --username-chain ${scope.usernameChain}; the organization profile stays on chain ${scope.organizationChain}.`);
+    }
+    if (!process.env.POP_DEFAULT_CHAIN || Number(process.env.POP_DEFAULT_CHAIN) !== scope.organizationChain
+        || !scope.expectedAddress || ethers.utils.getAddress(scope.expectedAddress) !== address
+        || (process.env.POP_ADDRESS && ethers.utils.getAddress(process.env.POP_ADDRESS) !== address)) {
+      throw new Error('Cross-chain registration requires the exact organization profile chain and its verified public wallet address.');
+    }
+  }
+  if (!organizationSigner.provider || (await organizationSigner.provider.getNetwork()).chainId !== scope.organizationChain
+      || (await scope.provider.getNetwork()).chainId !== scope.usernameChain) {
+    throw new Error('RPC_CHAIN_MISMATCH');
+  }
+  if (registry.provider !== scope.provider || !ethers.utils.isAddress(registry.address)
+      || ethers.utils.getAddress(registry.address) === ethers.constants.AddressZero
+      || await scope.provider.getCode(registry.address) === '0x') {
+    throw new Error('Username registry is not the verified contract on the selected username RPC.');
+  }
+  checkUsernameJournal(scope.usernameChain, address);
+}
+
+export async function registerUsername(
+  registry: ethers.Contract, organizationSigner: ethers.Wallet, username: string, scope: UsernameRegistrationScope,
+): Promise<{ txHash?: string; alreadyRegistered?: boolean }> {
+  await checkUsernameRegistrationScope(registry, organizationSigner, scope);
+  if (await usernameState(registry, organizationSigner.address, username) === 'already_registered') return { alreadyRegistered: true };
+  // This is the only cross-chain connection. It is not exposed to other
+  // commands, and cannot send an arbitrary transaction/calldata from this path.
+  const signer = organizationSigner.connect(scope.provider);
+  if (ethers.utils.getAddress(signer.address) !== ethers.utils.getAddress(organizationSigner.address)
+      || signer.provider !== scope.provider) {
+    throw new Error('AGENT_ADDRESS_MISMATCH — username wallet/provider differs from the verified actor.');
+  }
   const contract = createWriteContract(registry.address, 'UniversalAccountRegistry', signer);
   const result = await executeTx(contract, 'registerAccount', [username]);
   requireTxSuccess(result);

@@ -78,7 +78,7 @@ export async function isDelegated(address: Address, rpcUrl?: string): Promise<bo
   });
 
   const code = await client.getCode({ address });
-  return code !== undefined && code !== '0x' && code.startsWith('0xef0100');
+  return typeof code === 'string' && code.toLowerCase() === `0xef0100${EOA_DELEGATION.slice(2).toLowerCase()}`;
 }
 
 /**

@@ -44,6 +44,7 @@ describe('isolated agent init and legacy profile wrappers', () => {
     expect(parsed.POP_DEFAULT_ORG).toBe('Argus II # demo');
     expect(parsed.POP_AGENT_USERNAME).toBe('probe_agent');
     expect(new ethers.Wallet(parsed.POP_PRIVATE_KEY).address).toBe(result.address);
+    expect(parsed.POP_ADDRESS).toBe(result.address);
     expect(statSync(home).mode & 0o777).toBe(0o700);
     for (const name of result.files) expect(statSync(name).mode & 0o777).toBe(0o600);
     // Check without putting the secret into a test failure or an assertion diagnostic.
@@ -54,6 +55,21 @@ describe('isolated agent init and legacy profile wrappers', () => {
     const duplicate = makeProfile(home);
     expect(duplicate.status).not.toBe(0);
     expect(readFileSync(file, 'utf8') === original).toBe(true);
+  });
+
+  it('creates an explicit root profile and uses its verified address for cross-chain agent preview', () => {
+    const profile=join(temp,'root-actor','actor.env');
+    const created=cliRun(['init','--profile-file',profile,'--generate-key','--chain','100','--org','Argus II','--no-show-mnemonic','--json']);
+    expect(created.status,created.stderr).toBe(0);
+    const result=JSON.parse(created.stdout),config=dotenv.parse(readFileSync(profile,'utf8'));
+    expect(config.POP_ADDRESS).toBe(result.wallet);
+    expect(new ethers.Wallet(config.POP_PRIVATE_KEY).address).toBe(result.wallet);
+    expect(result.mnemonic).toBeNull();
+    expect((created.stdout+created.stderr).includes(config.POP_PRIVATE_KEY)).toBe(false);
+    const preview=cliRun(['agent','onboard','--username','probe_agent','--org','Argus II','--chain','100','--username-chain','42161',
+      '--skip-identity','--skip-delegation','--dry-run','--json'],{POP_ENV_FILE:profile,POP_READONLY:'1'});
+    expect(preview.status,preview.stderr).toBe(0);
+    expect(JSON.parse(preview.stdout)).toMatchObject({address:result.wallet,usernameChain:42161,chain:100,status:'preview',requiresExplicitUsernameChain:false});
   });
 
   it('never follows a symlink or injects environment lines', () => {
@@ -90,7 +106,10 @@ describe('isolated agent init and legacy profile wrappers', () => {
     const applyArgs = ['--home', home, '--username', 'probe_agent', '--skip-identity', '--skip-delegation', '--dry-run', '--json'];
     const result = wrapper('apply.sh', applyArgs, { POP_READONLY: '1' });
     expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({ address, username: 'probe_agent', usernameChain: 42161, chain: 100, status: 'preview', ready: false });
+    expect(JSON.parse(result.stdout)).toMatchObject({ address, username: 'probe_agent', usernameChain: 42161, chain: 100, status: 'preview', ready: false, requiresExplicitUsernameChain:true });
+    const explicit = wrapper('apply.sh', [...applyArgs, '--username-chain', '42161'], { POP_READONLY:'1' });
+    expect(explicit.status, explicit.stderr).toBe(0);
+    expect(JSON.parse(explicit.stdout)).toMatchObject({address, chain:100, usernameChain:42161, requiresExplicitUsernameChain:false});
     expect(wrapper('apply.sh', applyArgs, { POP_DEFAULT_ORG: 'Wrong org' }).status).not.toBe(0);
     expect(wrapper('apply.sh', [...applyArgs, '--chain', '42161']).status).not.toBe(0);
     chmodSync(join(home, '.env'), 0o644);

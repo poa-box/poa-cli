@@ -45,8 +45,8 @@ node "$REPO/dist/index.js" agent init --home "$PROFILE" \
 
 The second command creates a fresh independent ECDSA wallet and private local
 scaffolding. It does not fund the wallet, publish metadata, sign, or broadcast.
-The profile directory is mode 0700 and the credential file is mode 0600. JSON
-reports the public wallet address, never the private key or seed. A nonempty
+The profile directory is mode 0700 and the credential file is mode 0600. The
+profile binds the stored key to its derived `POP_ADDRESS`. JSON reports the public wallet address, never the private key or seed. A nonempty
 directory or a symbolic-link profile is refused rather than overwritten.
 An interrupted initialization may leave its key in place: inspect and back it
 up; **do not delete it and repeat setup to repair an existing agent**.
@@ -94,7 +94,8 @@ for local setup; canonical HOME layout is recommended for the full runtime.
 
 ```bash
 bash "$REPO/packages/agent/scripts/apply.sh" --home "$PROFILE" \
-  --username argus_researcher --skip-identity --skip-delegation --dry-run --json
+  --username argus_researcher --username-chain 42161 \
+  --skip-identity --skip-delegation --dry-run --json
 ```
 
 This is an unsigned **local plan**, not a claim that an organization exists or
@@ -103,9 +104,15 @@ transaction, or local state mutation. The plan distinguishes:
 
 - POP username registration — normally the registry on the home chain,
   Arbitrum One (42161), independently of the organization's chain. An explicit
-  `--username-chain` and optionally `--username-rpc` select another verified
-  registry (e.g. a controlled test fixture). `--rpc` is the organization
-  chain's endpoint, not implicitly the home chain's endpoint.
+  `--username-chain` and optionally `--username-rpc` select the verified
+  registry chain and its RPC. **When a new username must be registered on a
+  different chain from an isolated organization profile**, the operator must
+  explicitly pass `--username-chain <id>` (even when selecting the default
+  Arbitrum home chain). `--rpc` is the organization endpoint, not implicitly
+  the registry endpoint. The profile's signing chain does not change. The
+  checked same-wallet key is connected to the registry RPC only inside the
+  single confirmed `registerAccount` operation. No different signer or
+  duplicate private-key file is created.
 - Optional ERC-8004 identity registration on the organization's chain. This
   publishes registration metadata to public IPFS only for an explicitly
   approved real registration. `--skip-identity` avoids that disclosure.
@@ -135,6 +142,15 @@ are deliberately satisfied. The command now requests explicit confirmation for
 all live lifecycle actions; noninteractive execution requires explicit
 `--yes`. The wrapper never supplies this option automatically.
 
+For this cross-chain step, use `agent onboard` (or the `apply.sh` wrapper),
+not a general `--chain` override on a profile-bound command. Other CLI
+signing commands remain bound to the profile's organization chain. The
+wrapper independently derives and passes the verified public address for
+older profiles lacking `POP_ADDRESS`; direct invocation of a legacy profile
+must explicitly supply that verified public address with `--address`.
+If the username is already registered exactly on the home chain, only its
+ownership is read; no cross-chain signer is constructed.
+
 The live preflight binds the expected wallet, verifies selected RPC chain IDs,
 target organization authority code, username ownership, and requested identity/
 delegation readiness before writing. Each live step settles before the next.
@@ -145,6 +161,10 @@ Do not assume successful membership from a partial receipt.
 
 For an unclear transaction, inspect `pop execution status` and
 `pop execution recover` on the same wallet and chain before any retry.
+These are read-only recovery checks; keep the actor's HOME and
+profile and select the chain where the uncertain transaction was dispatched,
+e.g. `pop execution status --chain 42161 --address <public-wallet> --json`
+for username registration. Use the same verified registry RPC for recovery.
 Never blindly resend an unknown operation. A pin may have happened before an
 on-chain registration failure; it is public and not undone by transaction
 reversion.

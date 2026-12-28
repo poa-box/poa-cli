@@ -4,7 +4,7 @@ import { resolveOrgModules } from '@poa-box/cli/lib/resolve';
 import { EXIT } from '@poa-box/cli/lib/exit-codes';
 import * as output from '@poa-box/cli/lib/output';
 import {
-  agentChain, assertCanWrite, checkedProvider, confirmLifecycle, delegateAgent,
+  agentChain, assertCanWrite, checkedProvider, checkUsernameJournal, checkUsernameRegistrationScope, confirmLifecycle, delegateAgent,
   delegationState, identityMetadata, identityState, IDENTITY_REGISTRY, lookupRegistry,
   previewAddress, registerIdentity, registerUsername, requireAgentUsername, requireOrgName,
   safeFailure, signingIdentity, usernameState,
@@ -66,11 +66,13 @@ export const onboardHandler = {
       const dryRun = Boolean(argv.dryRun);
       assertCanWrite(dryRun);
       const sameChain = usernameNetwork.chainId === orgNetwork.chainId;
+      const explicitUsernameChain = argv.usernameChain !== undefined;
+      const requiresExplicitUsernameChain = process.env.POP_ENV_FILE !== undefined && !sameChain && !explicitUsernameChain;
       const usernameRpc = argv.usernameRpc || (sameChain ? argv.rpc : undefined);
       const orgRpc = argv.rpc || orgNetwork.resolvedRpc;
       result = {
         address: previewAddress(argv), username, org, chain: orgNetwork.chainId,
-        usernameChain: usernameNetwork.chainId, steps, status: dryRun ? 'preview' : 'preparing',
+        usernameChain: usernameNetwork.chainId, requiresExplicitUsernameChain, steps, status: dryRun ? 'preview' : 'preparing',
         dryRun, ready: false,
         nextSteps: [
           'Use an initialized, isolated agent profile and verify its actual wallet address.',
@@ -84,7 +86,7 @@ export const onboardHandler = {
       // It is safe even with POP_READONLY=1, no key, or no RPC availability.
       if (dryRun) {
         steps.push(
-          { step: 'register', success: true, state: 'planned', note: `Inspect/register username on chain ${usernameNetwork.chainId}` },
+          { step: 'register', success: true, state: 'planned', note: `Inspect/register username on chain ${usernameNetwork.chainId}${requiresExplicitUsernameChain ? `; if unregistered, explicitly pass --username-chain ${usernameNetwork.chainId}` : ''}` },
           { step: 'delegate', success: true, state: shouldDelegate ? 'planned' : 'skipped', note: shouldDelegate ? 'Inspect/authorize expected EIP-7702 delegate on Gnosis' : 'Optional delegation skipped or unsupported outside Gnosis' },
           { step: 'identity', success: true, state: shouldRegisterIdentity ? 'planned' : 'skipped', note: shouldRegisterIdentity ? 'Inspect/register identity; publication only after explicit approval' : 'No public identity metadata' },
           { step: 'brain', success: true, state: 'skipped', note: 'Create isolated local state only with pop agent init' },
@@ -100,8 +102,9 @@ export const onboardHandler = {
         checkedProvider(orgNetwork, argv.rpc), checkedProvider(usernameNetwork, usernameRpc),
       ]);
       const actor = signingIdentity(argv, orgNetwork, argv.rpc);
-      const usernameActor = signingIdentity(argv, usernameNetwork, usernameRpc);
-      if (actor.address !== usernameActor.address) throw new Error('Agent address mismatch between username and organization chains.');
+      // The actor is bound to the organization chain through createSigner.
+      // A registry-chain read never creates a second signer.
+      checkUsernameJournal(usernameNetwork.chainId, actor.address);
       result.address = actor.address;
       const modules = await resolveOrgModules(org, orgNetwork.chainId);
       if (!modules.membershipAuthorityAddress || await orgProvider.getCode(modules.membershipAuthorityAddress) === '0x') {
@@ -114,6 +117,15 @@ export const onboardHandler = {
         shouldDelegate ? delegationState(orgProvider, actor.address) : Promise.resolve(undefined),
         shouldRegisterIdentity ? identityState(orgProvider, actor.address) : Promise.resolve(undefined),
       ]);
+      result.requiresExplicitUsernameChain = registration === 'available' && requiresExplicitUsernameChain;
+      const usernameScope = {
+        organizationChain: orgNetwork.chainId, usernameChain: usernameNetwork.chainId,
+        provider: usernameProvider, explicitUsernameChain,
+        expectedAddress: typeof argv.address === 'string' ? argv.address : process.env.POP_ADDRESS,
+      };
+      if (registration === 'available') {
+        await checkUsernameRegistrationScope(registry, actor.signer, usernameScope);
+      }
       const metadata = shouldRegisterIdentity
         ? identityMetadata({ name: username, address: actor.address, network: orgNetwork, org, description: argv.description, capabilities: argv.capabilities })
         : undefined;
@@ -144,8 +156,8 @@ export const onboardHandler = {
       if (registration === 'already_registered') {
         steps.push({ step: phase, success: true, state: registration, note: 'Username ownership independently verified on the registry chain.' });
       } else {
-        const tx = await registerUsername(registry, usernameActor.signer, username);
-        steps.push({ step: phase, success: true, state: 'confirmed', ...tx });
+        const tx = await registerUsername(registry, actor.signer, username, usernameScope);
+        steps.push({ step: phase, success: true, state: tx.alreadyRegistered ? 'already_registered' : 'confirmed', ...tx });
       }
 
       phase = 'delegate';

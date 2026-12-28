@@ -14,7 +14,7 @@ pop project prepare [action] [flags]
 
 | Positional | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `<action>` | string | no | `create` | Raw creation calldata or supplied creator-evidence projection (choices: `create`, `creator-authorization`) |
+| `<action>` | string | no | `create` | Raw creation calldata or supplied creator-evidence projection (choices: `create`, `propose`, `creator-authorization`) |
 
 | Flag | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ pop project create [flags]
 | --- | --- | --- | --- | --- |
 | `--bounty-caps` | string | no | - | Comma-separated bounty caps (wei) |
 | `--bounty-tokens` | string | no | - | Comma-separated bounty token addresses |
-| `--cap` | string | no | `0` | PT cap (0 = unlimited) |
+| `--cap` | string | no | `0` | PT cap (0 = approved unlimited for budget authority, otherwise unfunded) |
 | `--description` | string | no | - | Project description |
 | `--managers` | string | no | - | Comma-separated project manager addresses |
 | `--name` | string | yes | - | Project name |
@@ -60,9 +60,10 @@ pop project propose [flags]
 
 | Flag | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--cap` | string | no | `0` | PT budget cap (0 = unlimited) |
+| `--cap` | string | no | `0` | PT budget cap (0 = unlimited after governance budget approval) |
 | `--description` | string | no | - | Project description |
 | `--duration` | number | no | `1440` | Vote duration in minutes (default 24h) |
+| `--expected-project-id` | string | no | - | Optional exact decimal ID expected from createProject (otherwise read-only simulated). Concurrent project creation makes the old proposal revert safely. |
 | `--managers` | string | no | - | Comma-separated project manager addresses |
 | `--name` | string | yes | - | Project name |
 

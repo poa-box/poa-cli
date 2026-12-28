@@ -7,9 +7,10 @@
  */
 
 import { ethers } from 'ethers';
+import { createHash } from 'node:crypto';
 import { resolveOrgModules } from './resolve';
 import { createSigner } from './signer';
-import { getNetworkByChainId } from '../config/networks';
+import { getNetworkByChainId, resolveNetworkConfig } from '../config/networks';
 import { AbortedError, CliError } from './errors';
 import { EXIT } from './exit-codes';
 import { isInteractive, confirm, input, select } from './prompt';
@@ -49,7 +50,16 @@ export function _clearWriteContextCacheForTest(): void {
  */
 export function getWriteContext(argv: any, opts?: { needsOrg?: boolean }): Promise<WriteContext> {
   const needsOrg = opts?.needsOrg !== false;
-  const cacheKey = `${argv.org ?? ''}|${argv.chain ?? ''}|${needsOrg ? 'org' : 'no-org'}`;
+  // Include the resolved per-chain transport and profile in the memo key.
+  // Do not retain a raw key or endpoint credential in the key string.
+  let resolved: ReturnType<typeof resolveNetworkConfig> | undefined;
+  try { resolved = resolveNetworkConfig(argv.chain); } catch { /* signer will report invalid config */ }
+  const cacheKey = createHash('sha256').update(JSON.stringify([
+    argv.org ?? process.env.POP_DEFAULT_ORG, argv.chain ?? process.env.POP_DEFAULT_CHAIN,
+    argv.rpc ?? resolved?.resolvedRpc, resolved?.resolvedSubgraph,
+    argv.privateKey ?? argv['private-key'] ?? process.env.POP_PRIVATE_KEY,
+    process.env.POP_ENV_FILE, process.env.POP_READONLY, process.env.POP_ADDRESS, needsOrg,
+  ])).digest('hex');
   const cached = contextCache.get(cacheKey);
   if (cached) return cached;
 
@@ -219,12 +229,16 @@ export async function withIdempotency(
   argv: any,
   orgId: string,
   command: string,
-  run: () => Promise<Record<string, any>>
+  run: () => Promise<Record<string, any>>,
+  scope?: { chainId: number; address: string }
 ): Promise<void> {
-  const idempKey = argv.idempotencyKey || argvToIdempotencyString(argv as Record<string, any>);
+  // Scope explicit and automatic keys to the actual actor and chain.
+  // Tests/legacy callers without a write context keep the old helper shape.
+  const userKey = argv.idempotencyKey || argvToIdempotencyString(argv as Record<string, any>);
+  const idempKey = scope ? JSON.stringify([scope.chainId, scope.address.toLowerCase(), userKey]) : userKey;
   const ttlSeconds = resolveTtlSeconds(argv.idempotencyTtl ?? argv['idempotency-ttl']);
 
-  if (!argv.noIdempotency) {
+  if (!argv.noIdempotency && !argv.dryRun) {
     const cached = checkIdempotencyCache(orgId, command, idempKey, ttlSeconds);
     if (cached) {
       output.success('Already executed (idempotency cache hit)', {
@@ -238,7 +252,7 @@ export async function withIdempotency(
 
   const result = await run();
 
-  if (!argv.noIdempotency) {
+  if (!argv.noIdempotency && !argv.dryRun) {
     recordIdempotentResult(orgId, command, idempKey, result, ttlSeconds);
   }
 }

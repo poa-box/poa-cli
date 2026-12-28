@@ -204,7 +204,7 @@ describe('pop task claim — takeover-aware pre-flight + receipts', () => {
     expect(output.info).toHaveBeenCalledWith(expect.stringContaining('Submit before'));
 
     expect(mocks.recordIdempotentResult).toHaveBeenCalledWith(
-      ORG_ID, 'task.claim', 'idem-key',
+      ORG_ID, 'task.claim', JSON.stringify([11155111, WALLET.toLowerCase(), 'idem-key']),
       expect.objectContaining({ taskId: '12', txHash: '0xabc' }),
       900,
     );

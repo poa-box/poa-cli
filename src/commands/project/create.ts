@@ -53,7 +53,7 @@ function parseBigNumberList(val?: string): ethers.BigNumber[] {
 export const createHandler = {
   builder: (yargs: Argv) => yargs
     .option('name', { type: 'string', demandOption: true, describe: 'Project name' })
-    .option('cap', { type: 'string', default: '0', describe: 'PT cap (0 = unlimited)' })
+    .option('cap', { type: 'string', default: '0', describe: 'PT cap (0 = approved unlimited for budget authority, otherwise unfunded)'  })
     .option('managers', { type: 'string', describe: 'Comma-separated project manager addresses' })
     .option('description', { type: 'string', describe: 'Project description' })
     .option('bounty-tokens', { type: 'string', describe: 'Comma-separated bounty token addresses' })
@@ -82,7 +82,7 @@ export const createHandler = {
 
       await confirmWrite(argv, {
         project: argv.name,
-        cap: Number(argv.cap) ? `${argv.cap} PT` : 'unlimited',
+        cap: Number(argv.cap) ? `${argv.cap} PT` : 'zero (unlimited only after budget approval)',
         managers: managers.length ? managers.join(', ') : undefined,
         org: argv.org,
         chain: ctx.networkName,
@@ -105,7 +105,7 @@ export const createHandler = {
         fields: {
           projectId,
           project: argv.name,
-          cap: Number(argv.cap) ? `${argv.cap} PT` : 'unlimited',
+          cap: Number(argv.cap) ? `${argv.cap} PT` : 'zero (unlimited only after budget approval)',
           ipfsCid: metaCid,
         },
       });

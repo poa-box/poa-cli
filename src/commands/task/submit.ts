@@ -232,7 +232,7 @@ export const submitHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'task.submit', run);
+        await withIdempotency(argv, ctx.orgId, 'task.submit', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

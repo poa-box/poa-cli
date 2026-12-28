@@ -163,7 +163,7 @@ export const createModuleHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'education.create-module', run);
+        await withIdempotency(argv, ctx.orgId, 'education.create-module', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

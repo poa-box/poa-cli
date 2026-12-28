@@ -87,6 +87,7 @@ export const initHandler = {
       // appears in argv, logs, stdout, metadata or the portable brain.
       const envLines = [
         `POP_PRIVATE_KEY=${wallet.privateKey}`,
+        `POP_ADDRESS=${wallet.address}`,
         `POP_DEFAULT_ORG="${orgName}"`,
         `POP_DEFAULT_CHAIN=${chainId}`,
         ...(username ? [`POP_AGENT_USERNAME=${username}`] : []),

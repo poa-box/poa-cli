@@ -108,7 +108,7 @@ export const completeHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'education.complete', run);
+        await withIdempotency(argv, ctx.orgId, 'education.complete', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

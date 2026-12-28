@@ -20,4 +20,10 @@ Test RPC and subgraph connectivity
 pop config validate [flags]
 ```
 
+| Flag | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--expected-address` | string | no | - | Verify the active signer or observer is this address (independent of --address) |
+| `--require-signer` | boolean | no | `false` | Fail if a signing key is missing or POP_READONLY is enabled |
+| `--strict` | boolean | no | `false` | Exit nonzero on failed checks even with --json; require a configured chain, RPC and subgraph |
+
 _Global flags: --org, --chain, --rpc, --json, --address, --private-key, --dry-run, --yes, --verbose, --quiet, --preflight (see [index.md](index.md))_

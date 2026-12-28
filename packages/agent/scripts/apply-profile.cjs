@@ -25,7 +25,7 @@ for (let i = 0; i < args.length; i++) {
   const arg = args[i];
   const [name, inline] = arg.split(/=(.*)/s, 2);
   if (name === '--help' || name === '-h') {
-    console.log('Usage: yarn apply --username <name> [--home <profile>] [--dry-run] [--skip-identity] [--skip-delegation] [--yes]');
+    console.log('Usage: yarn apply --username <name> [--home <profile>] [--username-chain <id>] [--username-rpc <url>] [--dry-run] [--skip-identity] [--skip-delegation] [--yes]');
     process.exit(0);
   }
   if (name === '--home' || name === '--username') {

@@ -471,7 +471,7 @@ const classesProposeHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'vote.classes.propose', run);
+        await withIdempotency(argv, ctx.orgId, 'vote.classes.propose', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

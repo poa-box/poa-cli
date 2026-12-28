@@ -89,6 +89,18 @@ describe('resolveTargetFile', () => {
 });
 
 describe('non-TTY guard', () => {
+  it('never creates a wallet profile in a read-only process', async () => {
+    const file = join(dir, 'read-only-profile.env');
+    const saved = process.env.POP_READONLY;
+    process.env.POP_READONLY = '1';
+    try {
+      await expect(initHandler.handler(baseArgv({profileFile:file,chain:100,generateKey:true}))).rejects.toBeInstanceOf(ExitError);
+      expect(output.error).toHaveBeenCalledWith(expect.stringContaining('POP_READONLY=1'),expect.anything());
+      expect(existsSync(file)).toBe(false);
+    } finally {
+      if (saved===undefined) delete process.env.POP_READONLY; else process.env.POP_READONLY=saved;
+    }
+  });
   it('exits USAGE and never writes when --chain / key source are missing', async () => {
     const file = join(dir, '.env');
 
@@ -126,6 +138,19 @@ describe('--generate-key non-interactive', () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(output.success).toHaveBeenCalled();
     expect(mocks.confirm).not.toHaveBeenCalled(); // no confirm in non-TTY
+  });
+
+  it('supports explicit profile path and suppresses generated mnemonic', async () => {
+    const file = join(dir, 'private', 'actor.env');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await initHandler.handler(baseArgv({ profileFile: file, chain: 100, generateKey: true, showMnemonic: false }));
+      const profile=readEnvFile(file);
+      expect(new ethers.Wallet(profile.POP_PRIVATE_KEY).address).toBe(profile.POP_ADDRESS);
+      expect(log.mock.calls.map(c => String(c[0])).some(line => /^\s{4}(?:[a-z]+ ){11}[a-z]+$/.test(line))).toBe(false);
+      expect(output.warn).not.toHaveBeenCalledWith(expect.stringContaining('SAVE YOUR MNEMONIC'));
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+    } finally { log.mockRestore(); }
   });
 
   it('prints the generated mnemonic (matching the stored key) in non-TTY human mode', async () => {

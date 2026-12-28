@@ -5,7 +5,7 @@ import { ethers } from 'ethers';
 const mocks = vi.hoisted(() => ({
   provider: vi.fn(), signer: vi.fn(), resolveAddress: vi.fn(), pin: vi.fn(), tx: vi.fn(),
   query: vi.fn(), read: vi.fn(), write: vi.fn(), confirm: vi.fn(), delegate: vi.fn(),
-  orgModules: vi.fn(), json: vi.fn(), success: vi.fn(), error: vi.fn(), journal: vi.fn(),
+  orgModules: vi.fn(), json: vi.fn(), success: vi.fn(), error: vi.fn(), journal: vi.fn(), usernameConnect: vi.fn(),
 }));
 const DELEGATION = '0x776ec88A88E86e38d54a985983377f1A2A25ef8b';
 const ADDRESS = '0x' + 'aa'.repeat(20);
@@ -67,24 +67,34 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('POP_READONLY', '');
   vi.stubEnv('POP_ADDRESS', '');
+  vi.stubEnv('POP_ENV_FILE', '');
+  vi.stubEnv('POP_DEFAULT_CHAIN', '');
+  vi.stubEnv('POP_PRIVATE_KEY', '');
   delete process.env.POP_ADDRESS;
+  delete process.env.POP_ENV_FILE;
+  delete process.env.POP_DEFAULT_CHAIN;
+  delete process.env.POP_PRIVATE_KEY;
   process.exitCode = undefined;
   mocks.resolveAddress.mockReturnValue(ADDRESS);
   const provider = (chain: number) => ({
+    _isProvider: true,
     getNetwork: vi.fn().mockResolvedValue({ chainId: chain }),
     getCode: vi.fn().mockImplementation(async (address: string) => address.toLowerCase() === ADDRESS ? '0x' : '0x6000'),
     getBalance: vi.fn().mockResolvedValue(ethers.BigNumber.from(1000)),
   });
   chainProviders = { 100: provider(100), 42161: provider(42161), 11155111: provider(11155111) };
   mocks.provider.mockImplementation((opts: any) => chainProviders[opts.chainId]);
-  mocks.signer.mockImplementation((opts: any) => ({ address: ADDRESS, signer: { address: ADDRESS, provider: chainProviders[opts.chainId] } }));
+  mocks.usernameConnect.mockImplementation((provider: any) => ({address: ADDRESS, provider}));
+  mocks.signer.mockImplementation((opts: any) => ({ address: ADDRESS, signer: {
+    address: ADDRESS, provider: chainProviders[opts.chainId], connect: mocks.usernameConnect,
+  } }));
   registration = {
     address: REGISTRY,
     getUsername: vi.fn().mockResolvedValue(''),
     getAddressOfUsername: vi.fn().mockResolvedValue(ZERO),
   };
   mocks.query.mockResolvedValue({ universalAccountRegistries: [{ id: REGISTRY }] });
-  mocks.read.mockReturnValue(registration);
+  mocks.read.mockImplementation((_address, _abi, provider) => { registration.provider = provider; return registration; });
   mocks.write.mockReturnValue({ address: REGISTRY });
   mocks.orgModules.mockResolvedValue({ membershipAuthorityAddress: AUTHORITY, orgId: ORG_ID });
   mocks.confirm.mockResolvedValue(undefined);
@@ -150,6 +160,159 @@ describe('agent onboard safety and exact chain selection', () => {
     expect(mocks.delegate).not.toHaveBeenCalled();
     expect(mocks.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'registered-awaiting-membership', ready: false }));
     expect(process.exitCode).toBeUndefined();
+  });
+  it('requires explicit registry chain before any cross-chain registration from an isolated profile', async () => {
+    vi.stubEnv('POP_ENV_FILE', '/synthetic/profile.env');
+    vi.stubEnv('POP_DEFAULT_CHAIN', '100');
+    vi.stubEnv('POP_ADDRESS', ADDRESS);
+    await onboardHandler.handler({ ...base, dryRun: true } as any);
+    expect(mocks.json).toHaveBeenCalledWith(expect.objectContaining({requiresExplicitUsernameChain: true}));
+    vi.clearAllMocks();
+    await onboardHandler.handler(base as any);
+    expect(mocks.signer).toHaveBeenCalledTimes(1);
+    expect(mocks.signer).toHaveBeenCalledWith(expect.objectContaining({chainId: 100}));
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('explicit --username-chain 42161'), undefined);
+    expect(mocks.usernameConnect).not.toHaveBeenCalled();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.tx).not.toHaveBeenCalled();
+    expect(mocks.pin).not.toHaveBeenCalled();
+    expect(mocks.delegate).not.toHaveBeenCalled();
+  });
+  it('uses only the same actual wallet connected to the verified home registry RPC after explicit confirmation', async () => {
+    // Use the actual combined CLI signer implementation, including the
+    // explicit-profile chain/key/address guard. Only RPC, consent and tx
+    // dispatch are mocked. Wallet.connect itself is real.
+    const real = await vi.importActual<typeof import('@poa-box/cli/lib/signer')>('@poa-box/cli/lib/signer');
+    const actual = new ethers.Wallet(KEY).address;
+    vi.stubEnv('POP_ENV_FILE', '/synthetic/profile.env');
+    vi.stubEnv('POP_DEFAULT_CHAIN', '100');
+    vi.stubEnv('POP_PRIVATE_KEY', KEY);
+    vi.stubEnv('POP_ADDRESS', actual);
+    expect(() => real.createSigner({chainId:42161,rpcUrl:'http://127.0.0.1:1'})).toThrow('different chain');
+    expect(() => real.createSigner({chainId:100,privateKey:'not-this-key',rpcUrl:'http://127.0.0.1:1'})).toThrow('different signing key');
+    mocks.resolveAddress.mockReturnValue(actual);
+    let connect: any;
+    mocks.signer.mockImplementation((opts: any) => {
+      const context=real.createSigner(opts);
+      vi.spyOn(context.provider, 'getNetwork').mockResolvedValue({name:'gnosis',chainId:100});
+      connect=vi.spyOn(context.signer, 'connect');
+      return context;
+    });
+    await onboardHandler.handler({...base, privateKey:'wrong-profile-key', usernameChain:42161,
+      rpc:'http://127.0.0.1:1',usernameRpc:'http://127.0.0.1:2'} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('different signing key'),undefined);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.tx).not.toHaveBeenCalled();
+    expect(mocks.pin).not.toHaveBeenCalled();
+    expect(connect).toBeUndefined();
+    vi.clearAllMocks();
+    process.exitCode=undefined;
+    mocks.write.mockImplementation((addr, abi, signer: ethers.Wallet) => {
+      expect(addr).toBe(REGISTRY);
+      expect(abi).toBe('UniversalAccountRegistry');
+      expect(signer.address).toBe(actual);
+      expect(signer.provider).toBe(chainProviders[42161]);
+      return {address: REGISTRY};
+    });
+    mocks.tx.mockImplementation(async (_contract, method) => {
+      expect(method).toBe('registerAccount');
+      registration.getUsername.mockResolvedValue(base.username);
+      registration.getAddressOfUsername.mockResolvedValue(actual);
+      return {success: true, txHash: 'mock-username-only'};
+    });
+    await onboardHandler.handler({...base, usernameChain:42161, rpc:'http://127.0.0.1:1',usernameRpc:'http://127.0.0.1:2',
+      skipIdentity:true,skipDelegation:true} as any);
+    expect(mocks.signer).toHaveBeenCalledTimes(1);
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(connect).toHaveBeenCalledWith(chainProviders[42161]);
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({
+      account:actual, usernameChain:42161,organizationChain:100,usernameRegistry:REGISTRY,
+    }),expect.anything());
+    expect(mocks.confirm.mock.invocationCallOrder[0]).toBeLessThan(connect.mock.invocationCallOrder[0]);
+    expect(connect.mock.invocationCallOrder[0]).toBeLessThan(mocks.tx.mock.invocationCallOrder[0]);
+    expect(mocks.tx).toHaveBeenCalledTimes(1);
+    expect(mocks.tx).toHaveBeenCalledWith(expect.anything(),'registerAccount',[base.username]);
+    expect(mocks.json).toHaveBeenCalledWith(expect.objectContaining({
+      address:actual,status:'registered-awaiting-membership',ready:false,requiresExplicitUsernameChain:false,
+    }));
+    expect(process.exitCode).toBeUndefined();
+  });
+  it('accepts a verified explicit public address for a legacy profile, without creating another key', async () => {
+    vi.stubEnv('POP_ENV_FILE', '/synthetic/legacy.env');
+    vi.stubEnv('POP_DEFAULT_CHAIN', '100');
+    // No stored POP_ADDRESS; the current apply wrapper passes its verified
+    // address, or the operator explicitly supplies the expected address.
+    await onboardHandler.handler({...base,usernameChain:42161,skipIdentity:true,skipDelegation:true} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('verified public wallet address'),undefined);
+    expect(mocks.tx).not.toHaveBeenCalled();
+    expect(mocks.usernameConnect).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+    await onboardHandler.handler({...base,address:ADDRESS,usernameChain:42161,skipIdentity:true,skipDelegation:true} as any);
+    expect(mocks.usernameConnect).toHaveBeenCalledTimes(1);
+    expect(mocks.tx).toHaveBeenCalledTimes(1);
+    expect(mocks.json).toHaveBeenCalledWith(expect.objectContaining({address:ADDRESS,status:'registered-awaiting-membership'}));
+  });
+  it('refuses a connected wallet that differs from the verified actor or provider', async () => {
+    vi.stubEnv('POP_ENV_FILE', '/synthetic/profile.env');
+    vi.stubEnv('POP_DEFAULT_CHAIN', '100');
+    vi.stubEnv('POP_ADDRESS', ADDRESS);
+    mocks.usernameConnect.mockReturnValue({address:REGISTRY,provider:chainProviders[42161]});
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('AGENT_ADDRESS_MISMATCH'),undefined);
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.tx).not.toHaveBeenCalled();
+    expect(mocks.pin).not.toHaveBeenCalled();
+    expect(mocks.delegate).not.toHaveBeenCalled();
+  });
+  it('does not require a cross-chain signing exception for an already registered profile', async () => {
+    vi.stubEnv('POP_ENV_FILE', '/synthetic/profile.env');
+    vi.stubEnv('POP_DEFAULT_CHAIN', '100');
+    vi.stubEnv('POP_ADDRESS', ADDRESS);
+    registration.getUsername.mockResolvedValue(base.username);
+    registration.getAddressOfUsername.mockResolvedValue(ADDRESS);
+    await onboardHandler.handler({...base,skipIdentity:true,skipDelegation:true} as any);
+    expect(mocks.signer).toHaveBeenCalledTimes(1);
+    expect(mocks.usernameConnect).not.toHaveBeenCalled();
+    expect(mocks.tx).not.toHaveBeenCalled();
+    expect(mocks.json).toHaveBeenCalledWith(expect.objectContaining({status:'registered-awaiting-membership',requiresExplicitUsernameChain:false}));
+  });
+  it('rejects mismatched profile public address, registry RPC or unresolved home journal before confirmation/writes', async () => {
+    vi.stubEnv('POP_ENV_FILE', '/synthetic/profile.env');
+    vi.stubEnv('POP_DEFAULT_CHAIN', '100');
+    vi.stubEnv('POP_ADDRESS', REGISTRY);
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('AGENT_ADDRESS_MISMATCH'),undefined);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.usernameConnect).not.toHaveBeenCalled();
+    expect(mocks.pin).not.toHaveBeenCalled();
+    expect(mocks.tx).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+    vi.stubEnv('POP_ADDRESS', ADDRESS);
+    chainProviders[42161].getNetwork.mockResolvedValue({chainId:100});
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('RPC_CHAIN_MISMATCH'),undefined);
+    assertNoWrites();
+    vi.clearAllMocks();
+    chainProviders[42161].getNetwork.mockResolvedValue({chainId:42161});
+    mocks.journal.mockImplementation((chainId:number) => chainId===42161 ? {phase:'unresolved'} : undefined);
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('unresolved submission'),undefined);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.usernameConnect).not.toHaveBeenCalled();
+    expect(mocks.tx).not.toHaveBeenCalled();
+    expect(mocks.pin).not.toHaveBeenCalled();
+  });
+  it('rechecks chain and registry after consent, aborting before connecting if state changes', async () => {
+    vi.stubEnv('POP_ENV_FILE', '/synthetic/profile.env');
+    vi.stubEnv('POP_DEFAULT_CHAIN', '100');
+    vi.stubEnv('POP_ADDRESS', ADDRESS);
+    mocks.confirm.mockImplementation(async () => {chainProviders[42161].getNetwork.mockResolvedValue({chainId:100});});
+    await onboardHandler.handler({...base,usernameChain:42161} as any);
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.usernameConnect).not.toHaveBeenCalled();
+    expect(mocks.tx).not.toHaveBeenCalled();
+    expect(mocks.pin).not.toHaveBeenCalled();
+    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('RPC_CHAIN_MISMATCH'),undefined);
   });
   it('runs every requested mocked lifecycle step sequentially after consent and confirms the exact mint', async () => {
     mocks.tx.mockImplementation(async (_contract, method) => {

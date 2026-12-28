@@ -226,7 +226,7 @@ export const claimHandler = {
       if (argv.dryRun) {
         await run();
       } else {
-        await withIdempotency(argv, ctx.orgId, 'task.claim', run);
+        await withIdempotency(argv, ctx.orgId, 'task.claim', run, ctx);
       }
     } catch (err: any) {
       spin.stop();

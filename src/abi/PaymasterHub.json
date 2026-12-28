@@ -755,32 +755,32 @@
     "stateMutability": "nonpayable"
   },
   {
-    "type": "function",
-    "name": "postOp",
     "inputs": [
       {
+        "internalType": "enum IPaymaster.PostOpMode",
         "name": "mode",
-        "type": "uint8",
-        "internalType": "enum IPaymaster.PostOpMode"
+        "type": "uint8"
       },
       {
+        "internalType": "bytes",
         "name": "context",
-        "type": "bytes",
-        "internalType": "bytes"
+        "type": "bytes"
       },
       {
+        "internalType": "uint256",
         "name": "actualGasCost",
-        "type": "uint256",
-        "internalType": "uint256"
+        "type": "uint256"
       },
       {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
+        "internalType": "uint256",
+        "name": "actualUserOpFeePerGas",
+        "type": "uint256"
       }
     ],
+    "name": "postOp",
     "outputs": [],
-    "stateMutability": "nonpayable"
+    "stateMutability": "nonpayable",
+    "type": "function"
   },
   {
     "type": "function",
@@ -1523,85 +1523,85 @@
     "stateMutability": "payable"
   },
   {
-    "type": "function",
-    "name": "validatePaymasterUserOp",
     "inputs": [
       {
-        "name": "userOp",
-        "type": "tuple",
-        "internalType": "struct PackedUserOperation",
         "components": [
           {
+            "internalType": "address",
             "name": "sender",
-            "type": "address",
-            "internalType": "address"
+            "type": "address"
           },
           {
+            "internalType": "uint256",
             "name": "nonce",
-            "type": "uint256",
-            "internalType": "uint256"
+            "type": "uint256"
           },
           {
+            "internalType": "bytes",
             "name": "initCode",
-            "type": "bytes",
-            "internalType": "bytes"
+            "type": "bytes"
           },
           {
+            "internalType": "bytes",
             "name": "callData",
-            "type": "bytes",
-            "internalType": "bytes"
+            "type": "bytes"
           },
           {
+            "internalType": "bytes32",
             "name": "accountGasLimits",
-            "type": "bytes32",
-            "internalType": "bytes32"
+            "type": "bytes32"
           },
           {
+            "internalType": "uint256",
             "name": "preVerificationGas",
-            "type": "uint256",
-            "internalType": "uint256"
+            "type": "uint256"
           },
           {
+            "internalType": "bytes32",
             "name": "gasFees",
-            "type": "bytes32",
-            "internalType": "bytes32"
+            "type": "bytes32"
           },
           {
+            "internalType": "bytes",
             "name": "paymasterAndData",
-            "type": "bytes",
-            "internalType": "bytes"
+            "type": "bytes"
           },
           {
+            "internalType": "bytes",
             "name": "signature",
-            "type": "bytes",
-            "internalType": "bytes"
+            "type": "bytes"
           }
-        ]
+        ],
+        "internalType": "struct PackedUserOperation",
+        "name": "userOp",
+        "type": "tuple"
       },
       {
-        "name": "userOpHash",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
       },
       {
+        "internalType": "uint256",
         "name": "maxCost",
-        "type": "uint256",
-        "internalType": "uint256"
+        "type": "uint256"
       }
     ],
+    "name": "validatePaymasterUserOp",
     "outputs": [
       {
+        "internalType": "bytes",
         "name": "context",
-        "type": "bytes",
-        "internalType": "bytes"
+        "type": "bytes"
       },
       {
+        "internalType": "uint256",
         "name": "validationData",
-        "type": "uint256",
-        "internalType": "uint256"
+        "type": "uint256"
       }
     ],
-    "stateMutability": "nonpayable"
+    "stateMutability": "nonpayable",
+    "type": "function"
   },
   {
     "type": "function",
@@ -2653,5 +2653,182 @@
       }
     ],
     "anonymous": false
+  },
+  {
+    "inputs": [],
+    "name": "AccountingAlreadyInitialized",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "AccountingNotInitialized",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "PostOpGasTooHigh",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "PostOpGasTooLow",
+    "type": "error"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "orgClaims",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "solidarityClaims",
+        "type": "uint256"
+      }
+    ],
+    "name": "LiquidityInitialized",
+    "type": "event"
+  },
+  {
+    "inputs": [],
+    "name": "getLiquidity",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "initialized",
+        "type": "bool"
+      },
+      {
+        "internalType": "uint256",
+        "name": "orgClaims",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "fundClaims",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "deposit",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32[]",
+        "name": "orgIds",
+        "type": "bytes32[]"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "reconciliation",
+        "type": "bytes32"
+      }
+    ],
+    "name": "initializeLiquidity",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "orgRegistrar",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "orgId",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maxCost",
+        "type": "uint256"
+      }
+    ],
+    "name": "previewOrgFunding",
+    "outputs": [
+      {
+        "internalType": "bytes4",
+        "name": "",
+        "type": "bytes4"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "orgId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "reconcileLegacyOrg",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidReconciliation",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "OrgReconciliationRequired",
+    "type": "error"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "reconciliation",
+        "type": "bytes32"
+      }
+    ],
+    "name": "LegacyLiquidityReconciled",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "orgId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "openingClaim",
+        "type": "uint256"
+      }
+    ],
+    "name": "LegacyOrgIncluded",
+    "type": "event"
   }
 ]

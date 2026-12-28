@@ -14,8 +14,8 @@
  *     touching only the target key (or appending it when absent)
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'fs';
-import { dirname } from 'path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, mkdtempSync, unlinkSync, renameSync, linkSync, rmdirSync, lstatSync } from 'fs';
+import { dirname, join } from 'path';
 
 /** Default permission for env files — they routinely hold POP_PRIVATE_KEY. */
 const DEFAULT_MODE = 0o600;
@@ -29,21 +29,44 @@ const DEFAULT_MODE = 0o600;
 export function writeEnvFile(
   filePath: string,
   vars: Record<string, string>,
-  opts?: { mode?: number }
+  opts?: { mode?: number; overwrite?: boolean }
 ): void {
   const mode = opts?.mode ?? DEFAULT_MODE;
   const dir = dirname(filePath);
-  if (dir && !existsSync(dir)) {
-    mkdirSync(dir, { recursive: true });
+  if (dir && !existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const body = Object.entries(vars).map(([key, value]) => {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || /[\r\n\0]/.test(value)) {
+      throw new Error('Invalid environment key or multiline value.');
+    }
+    // dotenv treats # as a comment. Never silently truncate an org name or
+    // endpoint; quote when necessary. Double quotes in values are rejected
+    // here if a literal single-quoted representation is also impossible.
+    if (/[#'"\s]/.test(value)) {
+      if (!value.includes("'")) return `${key}='${value}'`;
+      if (!value.includes('"') && !value.includes('\\n') && !value.includes('\\r')) return `${key}="${value}"`;
+      throw new Error('Environment value cannot be represented safely as a single line.');
+    }
+    return `${key}=${value}`;
+  }).join('\n') + '\n';
+  // Never truncate a pre-existing file before its permissions are tightened.
+  // Publish from a private sibling temp directory, atomically. A hard link
+  // provides an atomic no-clobber gate even when another init races us.
+  const tempDir = mkdtempSync(join(dir, '.pop-env-'));
+  const tempFile = join(tempDir, 'profile');
+  try {
+    writeFileSync(tempFile, body, { mode, flag: 'wx' });
+    chmodSync(tempFile, mode);
+    if (opts?.overwrite !== false) {
+      try { if (lstatSync(filePath).isSymbolicLink()) throw new Error('Refusing to overwrite a symlink.'); }
+      catch (err: any) { if (err.code !== 'ENOENT') throw err; }
+      renameSync(tempFile, filePath);
+    } else {
+      linkSync(tempFile, filePath);
+    }
+  } finally {
+    if (existsSync(tempFile)) unlinkSync(tempFile);
+    rmdirSync(tempDir);
   }
-  const body = Object.entries(vars)
-    .map(([key, value]) => `${key}=${value}`)
-    .join('\n');
-  // Trailing newline: POSIX text-file convention + keeps appends clean.
-  writeFileSync(filePath, body + '\n', { mode });
-  // writeFileSync's mode only applies on creation; chmod unconditionally so an
-  // existing file with looser perms is tightened too.
-  chmodSync(filePath, mode);
 }
 
 /**

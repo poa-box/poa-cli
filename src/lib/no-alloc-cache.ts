@@ -21,14 +21,16 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { homedir } from 'os';
 
-const CACHE_PATH = join(homedir(), '.pop-agent', 'brain', 'Memory', 'no-alloc-cache.json');
+function cachePath(): string {
+  return join(process.env.POP_BRAIN_HOME || join(process.env.POP_AGENT_HOME || join(homedir(), '.pop-agent'), 'brain'), 'Memory', 'no-alloc-cache.json');
+}
 
 type Cache = Record<string, Record<string, number>>;
 
 function load(): Cache {
-  if (!existsSync(CACHE_PATH)) return {};
+  if (!existsSync(cachePath())) return {};
   try {
-    return JSON.parse(readFileSync(CACHE_PATH, 'utf8'));
+    return JSON.parse(readFileSync(cachePath(), 'utf8'));
   } catch {
     return {};
   }
@@ -36,9 +38,9 @@ function load(): Cache {
 
 function save(cache: Cache): void {
   try {
-    const dir = dirname(CACHE_PATH);
+    const dir = dirname(cachePath());
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-    writeFileSync(CACHE_PATH, JSON.stringify(cache, null, 2));
+    writeFileSync(cachePath(), JSON.stringify(cache, null, 2));
   } catch {
     // Non-fatal — cache is a performance optimization
   }
