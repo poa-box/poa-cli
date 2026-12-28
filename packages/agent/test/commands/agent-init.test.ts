@@ -94,6 +94,23 @@ describe('isolated agent init and legacy profile wrappers', () => {
     expect(existsSync(home)).toBe(false);
   });
 
+  it('binds an explicitly expected public organization ID before local key creation', () => {
+    const home = join(temp, 'bound');
+    const orgId = ethers.utils.id('argus-ii');
+    const args = ['agent','init','--org','Argus II','--chain','100','--home',home,'--json'];
+    expect(cliRun([...args,'--org-id','0x1234']).status).not.toBe(0);
+    expect(cliRun([...args,'--org-id',ethers.constants.HashZero]).status).not.toBe(0);
+    const preview=cliRun([...args,'--org-id',orgId,'--dry-run']);
+    expect(preview.status,preview.stderr).toBe(0);
+    expect(JSON.parse(preview.stdout)).toMatchObject({orgId,dryRun:true,address:null});
+    expect(existsSync(home)).toBe(false);
+    const real=cliRun([...args,'--org-id',orgId]);
+    expect(real.status,real.stderr).toBe(0);
+    const config=dotenv.parse(readFileSync(join(home,'.env'),'utf8'));
+    expect(JSON.parse(real.stdout)).toMatchObject({orgId,address:config.POP_ADDRESS});
+    expect(config.POP_ORG_ID).toBe(orgId);
+  });
+
   it('legacy onboard/apply operate on the selected profile and do not force a write', () => {
     const home = join(temp, 'actor', '.pop-agent');
     const args = ['--username', 'probe_agent', '--org', 'Argus II', '--chain', '100', '--home', home, '--json'];

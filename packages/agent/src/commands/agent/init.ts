@@ -10,6 +10,7 @@ import { assertCanWrite, requireAgentSubject, requireAgentUsername, requireOrgNa
 
 interface InitArgs {
   org: string;
+  'org-id'?: string;
   subject?: string;
   chain?: number;
   username?: string;
@@ -45,6 +46,7 @@ function writeNew(file: string, content: string): void {
 
 export const initHandler = {
   builder: (yargs: Argv) => yargs
+    .option('org-id', { type: 'string', describe: 'Optional exact public bytes32 organization ID; verify on chain before use' })
     .option('username', { type: 'string', describe: 'Agent username (3–32 alphanumerics/underscores)' })
     .option('subject', { type: 'string', alias: 'hat-id', describe: 'Authority role or group subject ID for gas sponsorship' })
     .option('home', { type: 'string', describe: 'Agent home directory (default: ~/.pop-agent; dedicate an empty directory)' })
@@ -58,6 +60,12 @@ export const initHandler = {
         throw new Error('Agent init creates a new local identity, not an import or an address binding.');
       }
       const orgName = requireOrgName(argv.org);
+      const requestedOrgId = argv.orgId || argv['org-id'];
+      if (requestedOrgId !== undefined && (!ethers.utils.isHexString(requestedOrgId, 32) || requestedOrgId.toLowerCase() === ethers.constants.HashZero)) {
+        throw new Error('Expected organization ID must be a nonzero bytes32 public identifier.');
+      }
+      const orgId = requestedOrgId?.toLowerCase();
+      if (orgId && ethers.utils.isHexString(orgName, 32) && orgName.toLowerCase() !== orgId) throw new Error('Organization name/ID selection conflicts.');
       const chainId = argv.chain ?? Number(process.env.POP_DEFAULT_CHAIN ?? 100);
       requirePoaChain(chainId);
       const network = getNetworkByChainId(chainId)!;
@@ -75,7 +83,7 @@ export const initHandler = {
       if (argv.dryRun) {
         spin.stop();
         output.success('Agent profile preview (no key generated and no files written)', {
-          dryRun: true, address: null, org: orgName, chain: chainId, chainName: network.name,
+          dryRun: true, address: null, org: orgName, ...(orgId ? { orgId } : {}), chain: chainId, chainName: network.name,
           username: username || null, agentHome, files: [], nextSteps: ['Run without --dry-run to initialize a new isolated local profile.'],
         });
         return;
@@ -89,6 +97,7 @@ export const initHandler = {
         `POP_PRIVATE_KEY=${wallet.privateKey}`,
         `POP_ADDRESS=${wallet.address}`,
         `POP_DEFAULT_ORG="${orgName}"`,
+        ...(orgId ? [`POP_ORG_ID=${orgId}`] : []),
         `POP_DEFAULT_CHAIN=${chainId}`,
         ...(username ? [`POP_AGENT_USERNAME=${username}`] : []),
         ...(subject ? [`POP_SUBJECT_ID=${subject}`, `POP_HAT_ID=${subject}`] : []),
@@ -101,7 +110,7 @@ export const initHandler = {
         [path.join(identityDir, 'who-i-am.md')]: [
           '# Agent Identity', '', '## Wallet',
           `- Address: ${wallet.address}`, `- Chain: ${chainId} (${network.name})`,
-          '', '## Organization', `- Org Name: ${orgName}`, `- Username: ${username || '(choose and register a username)'}`,
+          '', '## Organization', `- Org Name: ${orgName}`, ...(orgId ? [`- Expected Org ID: ${orgId} (verify before using)`] : []), `- Username: ${username || '(choose and register a username)'}`,
           '', '## Authority roles and groups', '- Not yet verified; inspect on-chain authority membership and subject permissions.',
           '', '## Operator', `- Human operator: ${operator}`, '- Escalation: record an issue for the operator.',
           '', '## Constraints',
@@ -163,7 +172,7 @@ export const initHandler = {
       spin.stop();
 
       const result = {
-        address: wallet.address, org: orgName, chain: chainId, chainName: network.name,
+        address: wallet.address, org: orgName, ...(orgId ? { orgId } : {}), chain: chainId, chainName: network.name,
         username: username || null, agentHome,
         files: [path.join(agentHome, '.env'), ...Object.keys(files)],
         nextSteps: [
