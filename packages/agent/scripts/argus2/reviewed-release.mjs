@@ -3,7 +3,7 @@
 // Keep in sync with examples/argus2/argus2-static-release.json after review.
 const freeze=o=>{for(const x of Object.values(o))if(x&&typeof x==='object')freeze(x);return Object.freeze(o);};
 export const REVIEWED_RELEASE=freeze({
-  "source": "9e152e2ab624f26ed5216eb17db37de9dcbbd21c",
+  "source": "eb8a614b34eee394eef6edef97ede548f22c7dd4",
   "genesisHash": "0x4f1dd23188aab3a76b463e4af801b52b1248ef073c648cbdc4c9333d3da79756",
   "localBeaconRuntimeHash": "0x5d94f687975533770bcda08a0d85c785d0992d6d162d3595fc83908bb4c27a68",
   "normalizedLocalProxyRuntimeHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05",

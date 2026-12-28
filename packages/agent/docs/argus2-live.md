@@ -45,7 +45,7 @@ reviewing the actual static proxy/beacon templates and complete setup effects.
 1. The operator must independently approve the code, actual deployed protocol
    capabilities and the scope of real native gas expenditure. The candidate
    requires the reviewed PT10/TM10 issuance/accounting capabilities from POP
-   candidate source `9e152e2ab624f26ed5216eb17db37de9dcbbd21c`, and
+   baseline #194 and successor source `eb8a614b34eee394eef6edef97ede548f22c7dd4`, and
    `Executor.checkedCall`. Active v9 roots or any relevant mutable mirror are
    not sufficient. The live transport does not deploy or upgrade anything.
 2. Set up a **fresh research organization**, with six relevant org-specific

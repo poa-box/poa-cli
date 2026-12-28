@@ -12,7 +12,7 @@ if(crypto.createHash('sha256').update(manifestBytes).digest('hex')!=='5266beb526
 function deepFreeze(x){if(x&&typeof x==='object'&&!Object.isFrozen(x)){for(const value of Object.values(x))deepFreeze(value);Object.freeze(x);}return x;}
 const manifest = deepFreeze(JSON.parse(manifestBytes));
 const staticBytes=fs.readFileSync(path.join(__dirname,'argus2-static-release.json'));
-if(crypto.createHash('sha256').update(staticBytes).digest('hex')!=='71f1cb04e580fb24a30c97dfa54d52cf91284ebbea47817561ca9431da036af4')throw new Error('Reviewed static release manifest changed; re-review before generating');
+if(crypto.createHash('sha256').update(staticBytes).digest('hex')!=='4cb1bfd5933ea5aaabec6fecd241bcb5addfe71c81f4be01eb6f6f176d10a928')throw new Error('Reviewed static release manifest changed; re-review before generating');
 const staticManifest=deepFreeze(JSON.parse(staticBytes));
 const isStatic=input=>input.deploymentTarget==='release-static';
 const releaseFor=input=>isStatic(input)?staticManifest:manifest;

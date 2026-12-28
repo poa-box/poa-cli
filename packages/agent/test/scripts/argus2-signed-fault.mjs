@@ -1,5 +1,6 @@
 // Independent disposable Anvil integration. Never run against a live chain.
 // Proxy fault injection handles only fixture-signed raw tx in memory; no key or raw tx printed.
+import { REVIEWED_RELEASE } from '../../scripts/argus2/reviewed-release.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -121,7 +122,7 @@ try {
  const fresh=(name,modify=x=>x)=>{
   const state=path.join(tmp,name);
   const cp=S.createState(state,S.newConfig({identities:people,limits:{maxProjects:1,maxWallMs:180000,maxActions:16}}));
-  const m=modify({version:1,purpose:'argus2-bounded-research',releaseSource:'9e152e2ab624f26ed5216eb17db37de9dcbbd21c',
+  const m=modify({version:1,purpose:'argus2-bounded-research',releaseSource:REVIEWED_RELEASE.source,
    configHash:cp.configHash,runId:cp.config.runId,chainId:31337,rpc:rpcUrl,genesisHash:genesis,orgId:raw.orgId,registry,modules,actors,
    limits:{notBeforeMs:now-1000,expiresAtMs:expiry,maxActions:16,maxProjects:1,taskPayoutRaw:'1000000000000000000',maxTxGas:8_000_000,voteExecuteGas:1_500_000,maxFeePerGasWei:'3000000000',maxPriorityFeePerGasWei:'1000000000',maxTotalGasWei:'100000000000000000',maxActorGasWei:'40000000000000000',confirmations:1},
    metadataPolicy:'fixed-labels-and-digest-only-no-publication',bootstrapFinalizations:[],issuance:{epoch:epoch.toString(),epochCapRaw:'10000000000000000000',delegatedCapRaw:'2000000000000000000',initialUsedRaw:'0'}});

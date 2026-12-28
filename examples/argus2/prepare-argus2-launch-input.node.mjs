@@ -107,7 +107,7 @@ test('generated seed limits and actor identities are compatible with the actual 
   // These deliberately synthetic observations test shape compatibility ONLY;
   // actual live-prepare must observe independently reviewed chain facts.
   const binding=(proxy,n)=>({proxy,proxyCodeHash:hash(n),beacon:addr(n+1),beaconCodeHash:hash(n+1),implementation:addr(n+2),implementationCodeHash:hash(n+2)});
-  const manifest={version:1,purpose:'argus2-bounded-research',releaseSource:'9e152e2ab624f26ed5216eb17db37de9dcbbd21c',
+  const manifest={version:1,purpose:'argus2-bounded-research',releaseSource:REVIEWED_RELEASE.source,
     configHash:cp.configHash,runId:cp.config.runId,chainId:seed.chainId,rpc:seed.rpc,genesisHash:hash(70),orgId:seed.orgId,
     registry:binding(seed.registry,1000),
     modules:Object.fromEntries(['authority','taskManager','voting','directVoting','executor','token'].map((k,i)=>[k,binding(addr(200+i),1100+i*10)])),

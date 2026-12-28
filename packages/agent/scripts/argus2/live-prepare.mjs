@@ -1,6 +1,7 @@
 // Read-only manifest candidate construction from explicitly owner-selected
 // deployment, identities, profile paths and limits. Observed hashes are NOT
 // proof the source matches a reviewed release. Independently review them.
+import { REVIEWED_RELEASE } from './reviewed-release.mjs';
 import { ethers } from 'ethers';
 import { loadState } from './state.mjs';
 import { replay } from './cooperative.mjs';
@@ -38,7 +39,7 @@ export async function prepareLiveManifest(dir,seed,{test=false,deadline=Date.now
   bootstrapFinalizations.push({proposalId:String(i),txHash,blockHash:r.blockHash});
  }
  const [cap,delegated,used]=PT.decodeFunctionResult('issuanceLimits',await rpc.call('eth_call',[{to:modules.token.proxy,data:PT.encodeFunctionData('issuanceLimits',[])},tag]));
- const manifest={version:1,purpose:'argus2-bounded-research',releaseSource:'9e152e2ab624f26ed5216eb17db37de9dcbbd21c',configHash:cp.configHash,runId:cp.config.runId,chainId:seed.chainId,rpc:seed.rpc,genesisHash,orgId:seed.orgId,registry,modules,actors,
+ const manifest={version:1,purpose:'argus2-bounded-research',releaseSource:REVIEWED_RELEASE.source,configHash:cp.configHash,runId:cp.config.runId,chainId:seed.chainId,rpc:seed.rpc,genesisHash,orgId:seed.orgId,registry,modules,actors,
   limits:seed.limits,metadataPolicy:'fixed-labels-and-digest-only-no-publication',bootstrapFinalizations,issuance:{epoch:(BigInt(tip.timestamp)/604800n).toString(),epochCapRaw:cap.toString(),delegatedCapRaw:delegated.toString(),initialUsedRaw:used.toString()}};
  validateLiveManifest(manifest,cp,{test});
  assert(eq((await rpc.call('eth_getBlockByNumber',[tag,false]))?.hash,tip.hash),'Manifest observation block reorged');

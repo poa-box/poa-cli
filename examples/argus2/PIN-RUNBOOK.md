@@ -9,13 +9,12 @@ computer. Never paste a key, mnemonic, or recovery material into a public input.
 
 ## 1. Verify the actual deployed release, before genesis
 
-Use the reviewed release source `9e152e2ab624f26ed5216eb17db37de9dcbbd21c`
-from POP #194, with the active candidate and factory package, not a version
-label from an indexer. The candidate hashes included in
-`argus2-static-release.json` were checked against deployed candidate bytecode
-and the release's reviewed candidate manifest; they are intentionally locked.
-These are expected addresses and hashes, **not** a claim that the release is
-currently active. Re-review this manifest if the owner installs newer code.
+The static release builds on POP #194 (`9e152e2ab624f26ed5216eb17db37de9dcbbd21c`).
+The successor source is `eb8a614b34eee394eef6edef97ede548f22c7dd4`.
+The v22 Hub and its linked `PaymasterSharedSpendLib` each have their own
+address and runtime hash in the content-locked manifest. Rebuild the linked
+candidate and compare both hashes before reviewing this release. Confirm the
+deployed roots at a finalized block.
 
 Use a separate existing private review directory (`$REVIEW_DIR`), not the new
 identity directory (`$ROOT`), which must not exist before the next step.
@@ -28,12 +27,12 @@ node examples/argus2/prepare-argus2-pin-plan.cjs \
 The check is read-only, runs against two independent HTTPS RPCs at the same
 canonical finalized Gnosis block, and refuses disagreement. It checks the
 PoaManager implementation registry, actual roots and their registered/latest
-implementations, runtime hashes for the reviewed 25 staged candidates plus
+implementations, runtime hashes for the 26 release candidates plus
 the existing QuickJoin, actual Governance/Access/Modules factory pointers and
 bytecode, and shared proxy-to-beacon bindings. It includes OrgRegistry **v4**,
 OrgDeployer **v22** with the reviewed replacement GovernanceFactory,
 ParticipationToken and TaskManager **v10**, PaymentManager **v5**,
-UniversalAccountRegistry **v5**, and PaymasterHub **v21**. Paymaster liquidity
+UniversalAccountRegistry **v5**, and PaymasterHub **v22**. Paymaster liquidity
 must already be initialized and fully backed: **even a zero-sponsor genesis
 registers a new organization with the Hub, so switching its implementation
 without completing its ledger migration is insufficient**. This Argus-specific

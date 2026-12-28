@@ -49,7 +49,7 @@ export function validateLiveManifest(m,cp,{test=false,now=Date.now()}={}){
  verifyCheckpoint(cp);
  exactKeys(m,['version','purpose','releaseSource','configHash','runId','chainId','rpc','genesisHash','orgId','registry','modules','actors','limits','metadataPolicy','issuance','bootstrapFinalizations'],'manifest');
  assert(m.version===1&&m.purpose==='argus2-bounded-research'&&m.metadataPolicy==='fixed-labels-and-digest-only-no-publication','Unsupported live research policy');
- assert(m.releaseSource==='9e152e2ab624f26ed5216eb17db37de9dcbbd21c','Reviewed POP candidate source required');
+ assert(m.releaseSource===REVIEWED_RELEASE.source,'Reviewed POP candidate source required');
  assert(Array.isArray(m.bootstrapFinalizations)&&m.bootstrapFinalizations.length<=8,'Explicit reviewed finalized setup prefix required');
  for(const [i,b] of m.bootstrapFinalizations.entries()){exactKeys(b,['proposalId','txHash','blockHash'],'bootstrap finalization');assert(b.proposalId===String(i)&&isHash(b.txHash)&&isHash(b.blockHash),'Invalid bootstrap finalization');}
  assert(new Set(m.bootstrapFinalizations.map(b=>b.txHash.toLowerCase())).size===m.bootstrapFinalizations.length,'Duplicate bootstrap finalization');

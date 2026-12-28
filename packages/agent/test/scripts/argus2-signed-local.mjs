@@ -1,5 +1,6 @@
 // Integration harness only: requires argus-local.sh's disposable unforked
 // Anvil. No wallet discovery, no remote RPC, no production addresses/keys.
+import { REVIEWED_RELEASE } from '../../scripts/argus2/reviewed-release.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
@@ -93,7 +94,7 @@ try {
  // Use actual local test clock and a bounded authorization wholly within
  // the current issuance epoch.
  const expiry=Math.min(now+60*60_000,Number((epoch+1n)*604800000n-1n));
- const manifest={version:1,purpose:'argus2-bounded-research',releaseSource:'9e152e2ab624f26ed5216eb17db37de9dcbbd21c',configHash:cp.configHash,runId:cp.config.runId,chainId:31337,rpc:proxyRpc,genesisHash:(await rpc.call('eth_getBlockByNumber',['0x0',false])).hash,orgId:raw.orgId,registry,modules,actors:actorSpecs,limits:{notBeforeMs:now-1000,expiresAtMs:expiry,maxActions:16,maxProjects:1,taskPayoutRaw:'1000000000000000000',maxTxGas:8_000_000,voteExecuteGas:1_500_000,maxFeePerGasWei:'3000000000',maxPriorityFeePerGasWei:'1000000000',maxTotalGasWei:'100000000000000000',maxActorGasWei:'40000000000000000',confirmations:setupBallot?2:1},metadataPolicy:'fixed-labels-and-digest-only-no-publication',bootstrapFinalizations,issuance:{epoch:epoch.toString(),epochCapRaw:'10000000000000000000',delegatedCapRaw:'2000000000000000000',initialUsedRaw:'0'}};
+ const manifest={version:1,purpose:'argus2-bounded-research',releaseSource:REVIEWED_RELEASE.source,configHash:cp.configHash,runId:cp.config.runId,chainId:31337,rpc:proxyRpc,genesisHash:(await rpc.call('eth_getBlockByNumber',['0x0',false])).hash,orgId:raw.orgId,registry,modules,actors:actorSpecs,limits:{notBeforeMs:now-1000,expiresAtMs:expiry,maxActions:16,maxProjects:1,taskPayoutRaw:'1000000000000000000',maxTxGas:8_000_000,voteExecuteGas:1_500_000,maxFeePerGasWei:'3000000000',maxPriorityFeePerGasWei:'1000000000',maxTotalGasWei:'100000000000000000',maxActorGasWei:'40000000000000000',confirmations:setupBallot?2:1},metadataPolicy:'fixed-labels-and-digest-only-no-publication',bootstrapFinalizations,issuance:{epoch:epoch.toString(),epochCapRaw:'10000000000000000000',delegatedCapRaw:'2000000000000000000',initialUsedRaw:'0'}};
  for(const [k,sig] of [['authority','function subjectCount() view returns(uint256)'],['executor','function pendingCallerChange() view returns(address,uint256,uint256)'],['taskManager','function getLensData(uint8,bytes) view returns(bytes)']]){const I=new ethers.utils.Interface([sig]),f=Object.keys(I.functions)[0],v=await rpc.call('eth_call',[{to:raw.modules[k],data:I.encodeFunctionData(f,k==='taskManager'?[11,'0x']:[])},'latest']);console.log(k+' '+f+' '+JSON.stringify(I.decodeFunctionResult(f,v).map(x=>x.toString())));}
  await preflightLive(rpc,manifest,cp,[],{test:true});
  const seed={chainId:manifest.chainId,rpc:manifest.rpc,orgId:manifest.orgId,registry:manifest.registry.proxy,actors:Object.fromEntries(Object.entries(manifest.actors).map(([k,{address,profile}])=>[k,{address,profile}])),limits:manifest.limits,bootstrapFinalizations:bootstrapFinalizations.map(x=>x.txHash)};

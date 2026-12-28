@@ -1,6 +1,6 @@
 {
   "chainId": 100,
-  "sourceCommit": "9e152e2ab624f26ed5216eb17db37de9dcbbd21c",
+  "sourceCommit": "eb8a614b34eee394eef6edef97ede548f22c7dd4",
   "observedBlock": 50016691,
   "observedBlockHash": "0xd6de237ca09939376603c2452ffbc757fd27e477e320cf346e18eabbde972712",
   "manager": "0x794fD39e75140ee1545B1B022E5486B7c863789b",
@@ -101,8 +101,8 @@
     },
     "PaymasterHub": {
       "root": "0xC5dD8e7aA3BC7A9c7e259b70FD4936dBE65209c9",
-      "implementation": "0xe3cfb9409bdb120bb662c9df23c75fd2d6e9c460",
-      "runtimeHash": "0xca5283895fc77bed61d5a3291cf1894bb6ecbf0b4190022593e156b4f7e3a7c3",
+      "implementation": "0x376cde78f7dde4ca111355f73e04a6b59974951a",
+      "runtimeHash": "0x1b7f88fbdd746fbc09054ffa2ac10304ba73b43ce0001e3f61243d42aa2b9f98",
       "proxy": "0xdEf1038C297493c0b5f82F0CDB49e929B53B4108"
     }
   },
@@ -150,6 +150,7 @@
     "0x31f216cbc54da5d8d60796b83e9b569a52c27b89",
     "0x33ec984e242da3327c2f066f459f332b3bb9aa59",
     "0x3744b372abc41589226313f2bb1db3acaa22a854",
+    "0x376cde78f7dde4ca111355f73e04a6b59974951a",
     "0x3b9329da59ba13be96685d36c5c56e2e78af5c1e",
     "0x4ad70029a9247d369a5bea92f90840b9ee58ed06",
     "0x4e78755c3478631488be4fef422f6663c6a7d793",
@@ -182,6 +183,7 @@
     "0x930dba7efc91418397cf572036bb6584b824fe0b",
     "0x986bc3c36eba0a049fefe73fa1c252180e17eb2d",
     "0x9e071bf4830139450f8f3e5a8fd67e963348aa83",
+    "0xa56fd9205c3ece568b8ce4b04d8ebb129e2186e5",
     "0xae42971167913f5b1a2cc58afaf38ed312bad010",
     "0xb020e464ca602df6b80fa12d7e68365acd571649",
     "0xb138504a06d1ed636ea2c485a7f055ce79f9d37e",
@@ -202,8 +204,8 @@
   "normalizedLocalProxyRuntimeHash": "0xe28dc8c2a1be81368808ce378405206332cc5b3c2d8fc67cc523bda9033bee05",
   "paymasterHub": {
     "root": "0xC5dD8e7aA3BC7A9c7e259b70FD4936dBE65209c9",
-    "implementation": "0xe3cfb9409bdb120bb662c9df23c75fd2d6e9c460",
-    "runtimeHash": "0xca5283895fc77bed61d5a3291cf1894bb6ecbf0b4190022593e156b4f7e3a7c3",
+    "implementation": "0x376cde78f7dde4ca111355f73e04a6b59974951a",
+    "runtimeHash": "0x1b7f88fbdd746fbc09054ffa2ac10304ba73b43ce0001e3f61243d42aa2b9f98",
     "proxy": "0xdEf1038C297493c0b5f82F0CDB49e929B53B4108"
   },
   "accountRegistry": "0x55F72CEB09cBC1fAAED734b6505b99b0a1DFA1cA",
@@ -272,9 +274,9 @@
     },
     "PaymasterHub": {
       "root": "0xC5dD8e7aA3BC7A9c7e259b70FD4936dBE65209c9",
-      "implementation": "0xe3cfb9409bdb120bb662c9df23c75fd2d6e9c460",
-      "runtimeHash": "0xca5283895fc77bed61d5a3291cf1894bb6ecbf0b4190022593e156b4f7e3a7c3",
-      "version": "v21"
+      "implementation": "0x376cde78f7dde4ca111355f73e04a6b59974951a",
+      "runtimeHash": "0x1b7f88fbdd746fbc09054ffa2ac10304ba73b43ce0001e3f61243d42aa2b9f98",
+      "version": "v22"
     },
     "AuthorityRouter": {
       "root": "0x7761f77670499177F3BEcaed1c3Bd911d0337275",
@@ -373,8 +375,8 @@
       "runtimeHash": "0x59149e46399c6d90aa1736390ca1a0a875f1908bcebb7a6515777a2d53cd8942"
     },
     "PaymasterHub": {
-      "address": "0xe3cfb9409bdb120bb662c9df23c75fd2d6e9c460",
-      "runtimeHash": "0xca5283895fc77bed61d5a3291cf1894bb6ecbf0b4190022593e156b4f7e3a7c3"
+      "address": "0x376cde78f7dde4ca111355f73e04a6b59974951a",
+      "runtimeHash": "0x1b7f88fbdd746fbc09054ffa2ac10304ba73b43ce0001e3f61243d42aa2b9f98"
     },
     "AuthorityRouter": {
       "address": "0x5cb3a8e394e46d3813e568a94d48668c62b83558",
@@ -399,6 +401,10 @@
     "QuickJoin": {
       "address": "0xec622521734c2f4f04a90c52e2f80833a619cf28",
       "runtimeHash": "0xafaef42ead9044655df033e20ae5c2f40c0b20f5b389c4d54442ef24e10c5820"
+    },
+    "PaymasterSharedSpendLib": {
+      "address": "0xa56fd9205c3ece568b8ce4b04d8ebb129e2186e5",
+      "runtimeHash": "0xb6258299db1c149e3bb18b572bce886359ac7df3c577d793a23674c3f53cdad9"
     }
   }
 }

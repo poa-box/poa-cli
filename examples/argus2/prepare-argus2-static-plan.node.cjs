@@ -42,6 +42,52 @@ test('manifest deeply immutable, all candidate root hashes independently bound',
  assert.ok(Object.isFrozen(m)&&Object.isFrozen(m.activeRoots)&&Object.isFrozen(m.activeRoots.OrgRegistry)&&Object.isFrozen(m.candidateCode));
  assert.equal(m.activeRoots.OrgRegistry.version,'v4');assert.equal(m.activeRoots.OrgDeployer.version,'v22');assert.equal(m.activeRoots.ParticipationToken.version,'v10');assert.equal(m.activeRoots.TaskManager.version,'v10');requireStaticReleaseEvidence(staticFacts().release);
 });
+test('PaymasterHub v22 and shared-spend library have independent code bindings',()=>{
+ const hub=m.activeRoots.PaymasterHub, shared=m.candidateCode.PaymasterSharedSpendLib;
+ assert.equal(hub.version,'v22');
+ assert.equal(hub.implementation,'0x376cde78f7dde4ca111355f73e04a6b59974951a');
+ assert.equal(hub.runtimeHash,'0x1b7f88fbdd746fbc09054ffa2ac10304ba73b43ce0001e3f61243d42aa2b9f98');
+ assert.deepEqual(m.candidateCode.PaymasterHub,{address:hub.implementation,runtimeHash:hub.runtimeHash});
+ assert.deepEqual(m.sharedDependencies.PaymasterHub,m.paymasterHub);
+ assert.equal(m.paymasterHub.root,hub.root);
+ assert.equal(m.paymasterHub.implementation,hub.implementation);
+ assert.equal(m.paymasterHub.runtimeHash,hub.runtimeHash);
+ assert.deepEqual(shared,{address:'0xa56fd9205c3ece568b8ce4b04d8ebb129e2186e5',runtimeHash:'0xb6258299db1c149e3bb18b572bce886359ac7df3c577d793a23674c3f53cdad9'});
+ assert.ok([hub.implementation,shared.address].every(address=>m.forbiddenSharedAddresses.includes(address)));
+ for(const missing of [true,false]){
+  const evidence=staticFacts().release;
+  const index=evidence.code.findIndex(entry=>entry.name==='PaymasterSharedSpendLib');
+  if(missing)evidence.code.splice(index,1);else evidence.code[index].runtimeHash=v.zeroHash;
+  assert.throws(()=>requireStaticReleaseEvidence(evidence),missing?/complete activated release evidence/:/Unreviewed candidate code evidence/);
+ }
+});
+for(const [version,address] of [
+ ['v20','0xC0137F27de9E16875dc309f512D61169E46BDE6f'],
+ ['v21','0xe3cfb9409bdb120bb662c9df23c75fd2d6e9c460'],
+])test('static release collector rejects active PaymasterHub '+version+' with v22 already registered',async()=>{
+ const roots=Object.entries(m.activeRoots);
+ const rpc=async(method,[call])=>{
+  assert.equal(method,'eth_call');
+  const {functionName,args}=v.decodeFunctionData({abi,data:call.data});
+  let result;
+  switch(functionName){
+   case 'registry': result=m.implementationRegistry;break;
+   case 'getBeaconById': result=roots.find(([name])=>v.keccak256(v.toHex(name))===args[0])[1].root;break;
+   case 'getImplementation':
+    assert.equal(args[1],m.activeRoots[args[0]].version);
+   // The version check also uses the same implementation as the latest lookup.
+   case 'getLatestImplementation': result=m.activeRoots[args[0]].implementation;break;
+   case 'implementation': {
+    const [name,root]=roots.find(([,x])=>x.root.toLowerCase()===call.to.toLowerCase());
+    result=name==='PaymasterHub'?address:root.implementation;break;
+   }
+   default:throw new Error('Unexpected release read '+functionName);
+  }
+  return v.encodeFunctionResult({abi,functionName,result});
+ };
+ await assert.rejects(()=>collectStaticRelease(rpc,{number:'0x123'}),/not fully active\/registered for PaymasterHub/);
+});
+
 test('real static release collector refuses legacy active root before any configuration write',async()=>{
  const rpc=async(method,params)=>{
   assert.equal(method,'eth_call');const request=v.decodeFunctionData({abi,data:params[0].data});

@@ -9,14 +9,14 @@ before any live action.
 
 The ABI source is the reviewed POP candidate
 [`9e152e2ab624f26ed5216eb17db37de9dcbbd21c`](https://github.com/poa-box/POP/tree/9e152e2ab624f26ed5216eb17db37de9dcbbd21c)
-(PR #194), not a statement that every implementation is active.
+(PR #194). The direct-static PaymasterHub successor source is `eb8a614b34eee394eef6edef97ede548f22c7dd4`.
 
 After Hudson completes and reviews the release activation, use direct
 **Static genesis** (`autoUpgrade:false`) with the reviewed
 [Argus II Static setup runbook](../../examples/argus2/PIN-RUNBOOK.md).
 The read-only static release gate checks actual active/registered candidate
 roots and code, the replacement GovernanceFactory, and initialized/backed
-PaymasterHub v21 liquidity (required even when Argus has zero sponsorship).
+PaymasterHub v22 liquidity (required even when Argus has zero sponsorship).
 The Argus config explicitly sets `passkeyEnabled:false`; omitted ordinary
 org configs retain the historical default true.
 
