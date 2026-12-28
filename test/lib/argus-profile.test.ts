@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { loadEnvFiles } from '../../src/lib/env-load';
@@ -50,7 +50,9 @@ describe('explicit isolated actor profiles', () => {
     expect(() => loadEnvFiles()).toThrow('readable and regular');
     process.env.POP_ENV_FILE = './relative.env';
     expect(() => loadEnvFiles()).toThrow('absolute');
-    writeFileSync(profile, 'POP_PRIVATE_KEY=synthetic', { mode: 0o644 });
+    writeFileSync(profile, 'POP_PRIVATE_KEY=synthetic', { mode: 0o600 });
+    // A restrictive umask can strip the read bits this negative test needs.
+    chmodSync(profile, 0o644);
     process.env.POP_ENV_FILE = profile;
     expect(() => loadEnvFiles()).toThrow('owner-only');
     const link = join(dir, 'link.env');

@@ -21,7 +21,7 @@ function makeConfig(manifest) {
   if (new Set(agents).size !== agents.length || agents.includes(founder)) throw new Error('Agents must be distinct from each other and the deployer');
   if (!['release-static','current-mirror','candidate-local'].includes(manifest.deploymentTarget)) throw new Error('Choose release-static, current-mirror, or candidate-local explicitly');
   if (typeof manifest.autoUpgrade !== 'boolean') throw new Error('Choose explicitly: autoUpgrade true (mirror) or false (static)');
-  if (manifest.deploymentTarget === 'current-mirror' && !manifest.autoUpgrade) throw new Error('Current live v21 stack rejects static deployment; use mirror or rehearse candidate locally');
+  if (manifest.deploymentTarget === 'current-mirror' && !manifest.autoUpgrade) throw new Error('The current-mirror target requires autoUpgrade true. For direct Static genesis choose release-static after verifying the release.');
   if (manifest.deploymentTarget === 'release-static' && manifest.autoUpgrade) throw new Error('Reviewed direct Static genesis requires autoUpgrade false; no fallback');
   const config = {
     orgName: manifest.name,
