@@ -175,7 +175,7 @@ describe('MI-PRIVATE-ALLOWLIST-REPLACEMENT: reviewed edits with exact source aut
 });
 
 describe('new/extended public browser leaves', () => {
-  it.each(['tx/user', 'tx/zkemail', 'email/allowlist', 'authority/indexed-cap', 'governance/role-planning'])('%s browser bundle excludes Node/optional executors', async leaf => {
+  it.each(['tx/user', 'tx/zkemail', 'email/allowlist', 'authority/indexed-cap', 'governance/role-planning', 'governance/checked-authority'])('%s browser bundle excludes Node/optional executors', async leaf => {
     const result = await build({ entryPoints: [resolve(__dirname, `../src/${leaf}.ts`)], bundle: true, platform: 'browser', format: 'esm', write: false, metafile: true });
     expect(Object.keys(result.metafile!.inputs).filter(path => /\/execute\/|\/viem\/|\/permissionless\/|src\/index\.ts/.test(path))).toEqual([]);
     expect(result.outputFiles[0].text.length).toBeGreaterThan(0);

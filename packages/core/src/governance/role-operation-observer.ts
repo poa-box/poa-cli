@@ -81,7 +81,7 @@ export function transport(input: Pick<ReadRoleOperationEvidenceInput, 'sources' 
   let used = 0;
   const max = finite(input.bounds?.maxRpcCalls, Number.MAX_SAFE_INTEGER);
   const run = async <T>(fn: () => Promise<T>): Promise<T> => { active(signal); const result = await fn(); active(signal); return result; };
-  const provider = Object.fromEntries(['getNetwork', 'getBlock', 'getTransaction', 'getTransactionReceipt', 'call'].map(method => [method,
+  const provider = Object.fromEntries(['getNetwork', 'getBlock', 'getTransaction', 'getTransactionReceipt', 'call', 'getCode', 'getStorageAt'].filter(method => typeof sources.rpc.provider[method as keyof typeof sources.rpc.provider] === 'function').map(method => [method,
     (...args: unknown[]) => run(() => {
       if (++used > max) throw new Error('ROLE_RPC_BUDGET_EXHAUSTED');
       return (sources.rpc.provider[method as keyof typeof sources.rpc.provider] as (...args: unknown[]) => Promise<unknown>).apply(sources.rpc.provider, args);

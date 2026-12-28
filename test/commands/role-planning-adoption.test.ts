@@ -20,7 +20,11 @@ const coverage = { status: 'complete' as const, receivedKeys: [], missingIds: []
 let directory: string, file: string;
 function context() { return { source, coverage, data: { readiness: { membershipAuthority: { id: AUTH, isRouterBound: true, cutoverAt: '1' } },
   executorAuthorized: knownFact(true, source), subjects: [{ subjectId: '7', kind: 'Role' as const, metadataPointer: ethers.constants.HashZero, imageURI: '', maxMembers: '1', memberCount: '0' }], groupEdges: [], accounts: [] } }; }
-function evidence() { return { scope, rpcSource: source, freshness: { now: 1000, maxAgeSeconds: 30, block: source.block }, snapshot: { source: { ...source, indexed: true }, data: {} } }; }
+function evidence() { return { provider: {
+    getStorageAt: async () => ethers.constants.HashZero,
+    getCode: async () => '0x6000',
+    call: async () => ethers.utils.defaultAbiCoder.encode(['address'], [EXEC]),
+  }, assertCanonical: async () => {}, scope, rpcSource: source, freshness: { now: 1000, maxAgeSeconds: 30, block: source.block }, snapshot: { source: { ...source, indexed: true }, data: {} } }; }
 function write(request: unknown) { fs.writeFileSync(file, JSON.stringify(request)); }
 beforeEach(() => {
   vi.clearAllMocks(); directory = fs.mkdtempSync(path.join(os.tmpdir(), 'role-planning-')); file = path.join(directory, 'request.json');

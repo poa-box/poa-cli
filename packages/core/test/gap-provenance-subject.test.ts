@@ -177,3 +177,25 @@ describe('historical subject intent recovery', () => {
     expect(() => requireCanonicalTransaction(observed, rpcSource, { now: 1001, maxAgeSeconds: 0 })).toThrow();
   });
 });
+
+describe('scoped checked subject creation history', () => {
+  const e = new ethers.utils.Interface(getAbi('Executor'));
+  function checked(inner = call()[2], innerTarget = AUTHORITY) {
+    const f = fixture([[[OTHER, '0', e.encodeFunctionData('checkedCall', [innerTarget, inner, HASH])]], []]);
+    const contracts = { membershipAuthority: AUTHORITY, executor: OTHER };
+    f.input.scope = { ...f.input.scope, contracts };
+    f.input.source = { ...f.input.source, contracts };
+    f.input.rpcSource = { ...f.input.rpcSource, contracts };
+    (f.response.organization as any).executorContract = { id: OTHER };
+    return f;
+  }
+  it('recognizes a bound canonical checked authority create only', async () => {
+    const f = checked();
+    expect(await readSubjectCreationProvenance(f.input)).toMatchObject({ status: 'ready', data: { createsSubject: true, creations: [{ kind: 'Role', optionIndex: 0, callIndex: 0 }] } });
+  });
+  it('rejects untrusted wrapper targets, nested selectors and noncanonical inner calldata', async () => {
+    for (const f of [checked(call()[2], VOTING), checked(call()[2] + '00'), checked(e.encodeFunctionData('setHatMinterAuthorization', [AUTHORITY,true]))]) {
+      expect((await readSubjectCreationProvenance(f.input)).status).toBe('blocked');
+    }
+  });
+});

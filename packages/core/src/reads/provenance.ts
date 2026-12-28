@@ -4,6 +4,8 @@ import { ENTRY_POINT } from '../accounts/constants';
 import { getAbi } from '../contracts';
 import { assertSourceBlock, requireCompleteSnapshot, SourceRef, SourceSnapshot } from '../data/facts';
 import { decodeUserOperationOutcome, USER_OPERATION_EVENTS } from '../execute/outcome';
+import { decodeCanonicalCall } from '../encoding/canonical-call';
+export { decodeCanonicalCall } from '../encoding/canonical-call';
 
 /** Only exact lookups. No getLogs, trace, discovery, signing or history scan. */
 export type ProvenanceProvider = Pick<ethers.providers.Provider, 'getNetwork' | 'getBlock' | 'getTransaction' | 'getTransactionReceipt'>;
@@ -82,12 +84,6 @@ const entryPoint = new ethers.utils.Interface([
   'function handleOps((address sender,uint256 nonce,bytes initCode,bytes callData,bytes32 accountGasLimits,uint256 preVerificationGas,bytes32 gasFees,bytes paymasterAndData,bytes signature)[] ops,address beneficiary)',
   'event BeforeExecution()',
 ]);
-export function decodeCanonicalCall(iface: ethers.utils.Interface, data: string): ethers.utils.TransactionDescription {
-  if (typeof data !== 'string' || data.length > 2_000_002) throw new Error('PROVENANCE_CALLDATA_LIMIT');
-  const parsed = iface.parseTransaction({ data });
-  if (iface.encodeFunctionData(parsed.signature, parsed.args).toLowerCase() !== data.toLowerCase()) throw new Error('NONCANONICAL_PROVENANCE_CALLDATA');
-  return parsed;
-}
 export interface ExactTransactionCall { target: string; caller: string; data: string; operationStatus: 'succeeded' | 'failed'; userOpHash?: string }
 /** Optional identity is a constraint on canonical calldata, never proof by itself. */
 export interface ExactOperationIdentity { userOpHash?: string; sender?: string; nonce?: RawUintInput; entryPoint?: string }

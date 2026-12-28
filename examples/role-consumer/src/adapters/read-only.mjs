@@ -57,6 +57,8 @@ export function createReadOnlyAdapter(input, { fetch: fetcher, now, signal } = {
       return row && { ...row, status: row.status == null ? undefined : number(row.status), blockNumber: row.blockNumber == null ? null : number(row.blockNumber),
         logs: row.logs.map(log => ({ ...log, blockNumber: number(log.blockNumber), logIndex: number(log.logIndex), transactionIndex: number(log.transactionIndex) })) };
     },
+    async getCode(address, value) { return rpc('eth_getCode', [address, tag(value)]); },
+    async getStorageAt(address, slot, value) { return rpc('eth_getStorageAt', [address, slot, tag(value)]); },
     async call(transaction, value) {
       const call = { to: transaction.to, data: transaction.data, ...(transaction.from ? { from: transaction.from } : {}) };
       return rpc('eth_call', [call, tag(value)]);

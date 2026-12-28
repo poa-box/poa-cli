@@ -264,7 +264,8 @@ export function parseAnnounceReceipt(result: TxResult): {
 /**
  * callStatic probe shared by announce/execute pre-flights: would
  * announceWinner(id) revert right now (voting still open, already
- * executed, quorum edge...)? Returns the decoded reason on failure.
+ * executed, quorum edge...)? Returns the decoded reason on outer failure.
+ * A successful return cannot prove execution of the winning batch.
  */
 export async function announceWinnerProbe(
   contract: ethers.Contract,
@@ -277,4 +278,15 @@ export async function announceWinnerProbe(
     const reason = err?.errorName || err?.reason || err?.error?.reason || err?.message || 'unknown';
     return { ok: false, reason: String(reason) };
   }
+}
+
+/** An explicit cap is an operator decision to use direct EOA gas. An
+ * announceWinner estimate can report only the cheaply caught failure branch;
+ * no multiplier is a guarantee and no automatic retry is authorized. */
+export function reviewedAnnouncementGasLimit(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 50_000 || value > 8_000_000) {
+    throw new Error('--gas-limit must be an integer from 50000 through 8000000 gas units');
+  }
+  return value;
 }

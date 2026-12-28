@@ -108,19 +108,20 @@ function slotToAddress(word: string | null | undefined): string | null {
  * 3. Neither → `proxy` is not a proxy; return it (checksummed) as-is.
  */
 export async function getImplementation(
-  provider: ethers.providers.Provider,
-  proxy: string
+  provider: Pick<ethers.providers.Provider, 'getStorageAt' | 'call'>,
+  proxy: string,
+  blockTag?: ethers.providers.BlockTag,
 ): Promise<string> {
-  const beacon = slotToAddress(await provider.getStorageAt(proxy, EIP1967_BEACON_SLOT));
+  const beacon = slotToAddress(await provider.getStorageAt(proxy, EIP1967_BEACON_SLOT, ...(blockTag === undefined ? [] : [blockTag])));
   if (beacon) {
     const raw = await provider.call({
       to: beacon,
       data: BEACON_IFACE.encodeFunctionData('implementation'),
-    });
+    }, ...(blockTag === undefined ? [] : [blockTag]));
     return BEACON_IFACE.decodeFunctionResult('implementation', raw)[0];
   }
 
-  const impl = slotToAddress(await provider.getStorageAt(proxy, EIP1967_IMPLEMENTATION_SLOT));
+  const impl = slotToAddress(await provider.getStorageAt(proxy, EIP1967_IMPLEMENTATION_SLOT, ...(blockTag === undefined ? [] : [blockTag])));
   if (impl) return impl;
 
   return ethers.utils.getAddress(proxy);

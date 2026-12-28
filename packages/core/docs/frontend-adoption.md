@@ -738,3 +738,17 @@ association remains unknown with the creation proof retained in observations.
 The independent consumer exercises this same public path with synthetic transport
 fixtures. Its success is not evidence of frontend adoption, deployed counters,
 serving completeness or Test6 behavior; those need the assigned acceptance owner.
+
+
+### Live authority creation on Executor v7
+
+The low-level synchronous role planners remain pure raw ABI encoders for legacy
+and offline consumers. Before submitting any creation plan on a live org, use
+`resolveRoleCreationPlan(result, provider, scope, blockNumber)` and compare the
+resolved fingerprint on a fresh pinned observation immediately before signing.
+It checks the bound modules, resolves the Executor implementation and simulates
+the exact checked creation when supported. Do not treat raw offline output or
+an unavailable RPC capability as permission to submit. The higher-level
+`reviewRoleOperation` / `prepareRoleOperation` / `revalidatePreparedRoleOperation`
+facade performs this resolution itself. Custom live RPC adapters must expose
+`getStorageAt` and `getCode` as well as `call` and the canonical receipt readers.
