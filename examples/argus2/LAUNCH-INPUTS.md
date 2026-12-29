@@ -73,8 +73,10 @@ node examples/argus2/prepare-argus2-pin-plan.cjs \
 ```
 
 Do not proceed if that verification fails. Review the exact unsigned
-proposal and its consequences; any actual submission, voting or finalization
-remains under separate authorization.
+proposal and its consequences. Follow the [interactive actor-profile commands
+and independent ballot/finalization checks](PIN-RUNBOOK.md) in the Static
+runbook. Any actual submission, voting or finalization remains under separate
+authorization.
 
 ## 3. Assemble the live seed after verified setup execution
 
@@ -93,7 +95,14 @@ live manifest binds the actual checkpoint configuration hash, including
 any corpus and the exact graph, brain and research-tools configuration.
 
 After the independently authorized and successfully finalized two-call setup
-ballot (proposal ID 0), supply its one real finalization transaction hash.
+ballot (proposal ID 0), run the exact read-only
+`check-argus2-setup.cjs --setup-input ... --plan ... --proposal-tx ...
+--finalization-tx ... --out ...` verification in the
+[Static runbook](PIN-RUNBOOK.md). It reconstructs the historical fresh-state
+plan from both RPCs, compares the actual creation calldata and execution
+effects to your original selected input and checks current state. Do not use
+the seed helper to skip that review. Supply the one real verified finalization
+transaction hash.
 The direct Static path requires exactly one such hash, not a six-pin migration.
 The separate legacy mirror compatibility path permits 1–8 in proposal order. The helper checks syntax/uniqueness and
 matches the prior setup input identities and planned issuance limits; it

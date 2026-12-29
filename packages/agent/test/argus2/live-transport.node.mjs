@@ -11,13 +11,13 @@ import { run } from '../../scripts/argus2/runner.mjs';
 import { replay } from '../../scripts/argus2/cooperative.mjs';
 import { runCooperativeWithTransport } from '../../scripts/argus2/transport-run.mjs';
 import { validateLiveManifest,manifestApproval,verifyRpcUrl,ScopedRpc,requireReviewedLocalProxyRuntime,requireDirectSetupReceipt } from '../../scripts/argus2/live-scope.mjs';
-import { makeLiveTransport } from '../../scripts/argus2/live-transport.mjs';
+import { makeLiveTransport,checkLiveProfiles } from '../../scripts/argus2/live-transport.mjs';
 import { confirmedEnvelope,validateEvidence } from '../../scripts/argus2/live-evidence.mjs';
 import { REVIEWED_RELEASE } from '../../scripts/argus2/reviewed-release.mjs';
 const addr=n=>'0x'+n.toString(16).padStart(40,'0'),hash=n=>'0x'+n.toString(16).padStart(64,'0');
 const T=Date.UTC(2026,11,28,0,0,0);
-function template({withGraph=false,graphRecipe={version:1,brainMemoryVersion:1,researchToolsVersion:1}}={}){
- const config=newConfig({identities:PERSONAS.slice(0,3).map(([id,persona],i)=>({id,persona,address:addr(100+i)})),limits:{maxProjects:1,maxActions:16},...(withGraph?{researchLoop:graphRecipe}:{})});
+function template({withGraph=false,graphRecipe={version:1,brainMemoryVersion:1,researchToolsVersion:1},addresses}={}){
+ const config=newConfig({identities:PERSONAS.slice(0,3).map(([id,persona],i)=>({id,persona,address:addresses?.[i]??addr(100+i)})),limits:{maxProjects:1,maxActions:16},...(withGraph?{researchLoop:graphRecipe}:{})});
  const cp=genesis(config),binding=n=>({proxy:addr(n),proxyCodeHash:hash(n),beacon:addr(n+1),beaconCodeHash:hash(n+1),implementation:addr(n+2),implementationCodeHash:hash(n+2)});
  const m={version:1,purpose:'argus2-bounded-research',releaseSource:REVIEWED_RELEASE.source,configHash:cp.configHash,runId:cp.config.runId,chainId:31337,rpc:'http://127.0.0.1:8545/',genesisHash:hash(900),orgId:hash(901),registry:binding(1),modules:Object.fromEntries(['authority','taskManager','voting','directVoting','executor','token'].map((x,i)=>[x,binding(10+i*3)])),actors:Object.fromEntries(config.actors.map((a,i)=>[a.id,{address:a.address,profile:'/isolated/actor'+i+'/.env',initialNonce:'0'}])),
   limits:{notBeforeMs:T-1000,expiresAtMs:T+3600_000,maxActions:16,maxProjects:1,taskPayoutRaw:'1000000000000000000',maxTxGas:2_000_000,voteExecuteGas:1_500_000,maxFeePerGasWei:'3000000000',maxPriorityFeePerGasWei:'1000000000',maxTotalGasWei:'100000000000000000',maxActorGasWei:'20000000000000000',confirmations:1},metadataPolicy:'fixed-labels-and-digest-only-no-publication',bootstrapFinalizations:[],issuance:{epoch:String(Math.floor(T/604800000)),epochCapRaw:'10000000000000000000',delegatedCapRaw:'2000000000000000000',initialUsedRaw:'0'}};
@@ -119,12 +119,22 @@ test('operator live CLI requires independent chain and hosted-data/cost consent 
  const {fileURLToPath}=await import('node:url');
  const {selectLiveProvider}=await import('../../scripts/argus2/live-provider.mjs');
  const base=fs.mkdtempSync(path.join(os.tmpdir(),'argus2-dual-consent-'));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
- const {cp,m}=template({withGraph:true}),dir=path.join(base,'state');createState(dir,cp.config);
+ const wallets=[0,1,2].map(()=>ethers.Wallet.createRandom());
+ const {cp,m}=template({withGraph:true,addresses:wallets.map(w=>w.address)}),dir=path.join(base,'state');createState(dir,cp.config);
  const now=Date.now(),epoch=BigInt(Math.floor(now/604800000)),expiry=Math.min(now+60_000,Number((epoch+1n)*604800000n-1n));
  m.chainId=100;m.rpc='https://127.0.0.1:1/';m.limits.confirmations=12;m.limits.notBeforeMs=now-1000;m.limits.expiresAtMs=expiry;m.issuance.epoch=epoch.toString();
  const reviewed=REVIEWED_RELEASE.registry;
  m.genesisHash=REVIEWED_RELEASE.genesisHash;m.orgId=ethers.utils.id(cp.config.org.toLowerCase().replace(/\s+/g,'-'));Object.assign(m.registry,{proxy:reviewed.proxy,beacon:reviewed.root,proxyCodeHash:reviewed.proxyCodeHash,beaconCodeHash:reviewed.beaconCodeHash,implementation:reviewed.implementation,implementationCodeHash:reviewed.runtimeHash});
  for(const [k,x] of Object.entries(REVIEWED_RELEASE.modules))Object.assign(m.modules[k],{implementation:x.implementation,implementationCodeHash:x.runtimeHash,beaconCodeHash:x.localBeaconRuntimeHash});
+ for(const [i,id] of Object.keys(m.actors).entries()){
+  const h=path.join(fs.realpathSync(base),id);fs.mkdirSync(h,{mode:0o700});
+  m.actors[id].profile=path.join(h,'.env');
+  fs.writeFileSync(m.actors[id].profile,`POP_PRIVATE_KEY=${wallets[i].privateKey}
+POP_ADDRESS=${wallets[i].address}
+POP_ORG_ID=${m.orgId}
+POP_DEFAULT_CHAIN=100
+`,{mode:0o600});
+ }
  m.bootstrapFinalizations=[{proposalId:'0',txHash:hash(55),blockHash:hash(56)}];m.issuance.epochCapRaw='3000000000000000000';m.issuance.delegatedCapRaw='1000000000000000000';
  // Reserved loopback port and preloaded mock fetch: no actual network
  // operation is allowed in this test. The marker proves the coordinator
@@ -142,6 +152,19 @@ test('operator live CLI requires independent chain and hosted-data/cost consent 
  assert.equal(missingHosted.status,1);assert(!missingHosted.stdout.includes('TEST_RPC_ATTEMPT'));assert(!fs.existsSync(path.join(dir,'live-chain-evidence.json')));
  const inheritedWallet=invoke(['--execute-reviewed',approval,'--allow-external-inference'],{POP_PRIVATE_KEY:'not-a-real-key'});
  assert.equal(inheritedWallet.status,1);assert(!inheritedWallet.stdout.includes('TEST_RPC_ATTEMPT'));assert(!fs.existsSync(path.join(dir,'live-chain-evidence.json')));
+ for(const readonly of ['1','TRUE']){
+  const r=invoke(['--execute-reviewed',approval,'--allow-external-inference'],{POP_READONLY:readonly});
+  assert.equal(r.status,1);assert(!r.stdout.includes('TEST_RPC_ATTEMPT'));assert(!fs.existsSync(path.join(dir,'live-chain-evidence.json')));
+ }
+ const checkProfiles=()=>spawnSync(process.execPath,['--import',preload,cli,'check-profiles','--state',dir,'--manifest',manifest],{env:{...env,POP_READONLY:'1',POP_PRIVATE_KEY:'unrelated-parent-only'},encoding:'utf8',timeout:15000});
+ const checked=checkProfiles();assert.equal(checked.status,0);assert.equal(JSON.parse(checked.stdout).status,'local-profiles-verified');
+ assert(!checked.stdout.includes('TEST_RPC_ATTEMPT')&&!checked.stdout.includes(base));
+ assert(!wallets.some(w=>checked.stdout.includes(w.privateKey)||checked.stderr.includes(w.privateKey)));
+ const wrongProfile=m.actors.argus_critic.profile;
+ fs.chmodSync(wrongProfile,0o644);
+ const blocked=checkProfiles();assert.equal(blocked.status,1);assert.equal(JSON.parse(blocked.stdout).status,'local-profiles-blocked');
+ fs.chmodSync(wrongProfile,0o600);
+ assert(!fs.existsSync(path.join(dir,'live-chain-evidence.json')));
  const both=invoke(['--execute-reviewed',approval,'--allow-external-inference']);
  assert.equal(both.status,1);assert.match(both.stdout,/TEST_RPC_ATTEMPT/);assert.equal(loadState(dir).events.length,0);
  assert(!both.stdout.includes(env.ARGUS_PROVIDER_API_KEY)&&!both.stderr.includes(env.ARGUS_PROVIDER_API_KEY));
@@ -173,4 +196,55 @@ test('direct setup receipt requires approved index, both canonical batches and e
   const r=structuredClone(receipt);r.logs[i]=bad;assert.throws(()=>requireDirectSetupReceipt(r,mod,'0',issuance,timing),/Direct Static setup/);
  }
  const missing=structuredClone(receipt);missing.logs.pop();assert.throws(()=>requireDirectSetupReceipt(missing,mod,'0',issuance,timing));
+});
+
+test('offline actor profile readiness validates all real disposable keys, paths, bindings and journals without state mutation',async t=>{
+ const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'argus2-profile-ready-')));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const wallets=[0,1,2].map(()=>ethers.Wallet.createRandom());
+ const {cp,m}=template({withGraph:true,addresses:wallets.map(w=>w.address)});
+ const dir=path.join(base,'state');createState(dir,cp.config);
+ const now=Date.now(),epoch=BigInt(Math.floor(now/604800000));
+ m.limits.notBeforeMs=now-1000;m.limits.expiresAtMs=Math.min(now+120_000,Number((epoch+1n)*604800000n-1n));m.issuance.epoch=epoch.toString();
+ for(const [i,id] of Object.keys(m.actors).entries()){
+  const home=path.join(base,id);fs.mkdirSync(home,{mode:0o700});
+  const profile=path.join(home,'.env');m.actors[id].profile=profile;
+  fs.writeFileSync(profile,`POP_PRIVATE_KEY=${wallets[i].privateKey}\nPOP_ADDRESS=${wallets[i].address}\nPOP_ORG_ID=${m.orgId}\nPOP_DEFAULT_CHAIN=31337\n`,{mode:0o600});
+ }
+ const run=()=>checkLiveProfiles(dir,m,{test:true,deadline:Date.now()+15_000});
+ const good=await run();
+ assert.equal(good.status,'local-profiles-verified');assert.equal(good.actors.length,3);
+ const before=JSON.stringify(loadState(dir));
+ const [first,second]=Object.keys(m.actors),profile=m.actors[first].profile,home=path.dirname(profile),original=fs.readFileSync(profile,'utf8');
+ const expected=async(stage)=>{
+  const result=await run();assert.equal(result.status,'local-profiles-blocked');assert.deepEqual(result.actors[0],{id:first,status:'blocked',stage});
+  assert.equal(result.actors[1].id,second);assert.equal(result.actors[1].status,'ready');
+  for(const w of wallets){assert(!JSON.stringify(result).includes(w.privateKey));}
+  assert(!JSON.stringify(result).includes(base));
+ };
+ const hardlink=path.join(home,'alias');
+ fs.linkSync(profile,hardlink);await expected('profile');fs.unlinkSync(hardlink);
+ fs.writeFileSync(profile,original+'#'+'x'.repeat(65537)+'\n');await expected('profile');fs.writeFileSync(profile,original);
+ fs.renameSync(profile,hardlink);fs.symlinkSync(hardlink,profile);await expected('profile');fs.unlinkSync(profile);fs.renameSync(hardlink,profile);
+ fs.chmodSync(profile,0o644);await expected('profile');fs.chmodSync(profile,0o600);
+ fs.writeFileSync(profile,original.replace('31337','100'));await expected('profile');
+ fs.writeFileSync(profile,original+'POP_READONLY=true\n');await expected('profile');
+ fs.writeFileSync(profile,original.replace(wallets[0].privateKey,wallets[1].privateKey));await expected('key');
+ fs.writeFileSync(profile,original.replace(m.orgId,hash(902)));await expected('profile');
+ fs.writeFileSync(profile,original);fs.mkdirSync(path.join(home,'submissions'),{mode:0o700});
+ const journal=path.join(home,'submissions','31337-'+wallets[0].address.toLowerCase()+'.json');
+ fs.writeFileSync(journal,'invalid journal',{mode:0o600});await expected('journal');
+ const terminal={version:2,scope:{chainId:31337,accountAddress:wallets[0].address,intentKey:hash(12),sessionKey:hash(13),contextKey:hash(14)},ownerId:'fixture',attemptId:'fixture',revision:1,phase:'aborted'};
+ fs.writeFileSync(journal,JSON.stringify({...terminal,scope:{...terminal.scope,chainId:100}}));await expected('journal');
+ fs.writeFileSync(journal,JSON.stringify({...terminal,scope:{...terminal.scope,accountAddress:wallets[1].address}}));await expected('journal');
+ fs.writeFileSync(journal,JSON.stringify(terminal));assert.equal((await run()).status,'local-profiles-verified');
+ const journalAlias=journal+'.alias';
+ fs.linkSync(journal,journalAlias);await expected('journal');fs.unlinkSync(journalAlias);
+ fs.renameSync(journal,journalAlias);fs.symlinkSync(journalAlias,journal);await expected('journal');fs.unlinkSync(journal);fs.renameSync(journalAlias,journal);
+ const submissionsDir=path.dirname(journal),submissionsAlias=submissionsDir+'.alias';
+ fs.renameSync(submissionsDir,submissionsAlias);fs.symlinkSync(submissionsAlias,submissionsDir);await expected('journal');fs.unlinkSync(submissionsDir);fs.renameSync(submissionsAlias,submissionsDir);
+ fs.symlinkSync(submissionsDir,journal+'.lock');await expected('journal');fs.unlinkSync(journal+'.lock');
+ fs.unlinkSync(journal);fs.rmdirSync(submissionsDir);
+ assert.equal((await run()).status,'local-profiles-verified');
+ assert.equal(JSON.stringify(loadState(dir)),before);assert(!fs.existsSync(path.join(dir,'live-chain-evidence.json')));
+ assert(!Object.values(m.actors).some(a=>fs.existsSync(path.join(path.dirname(a.profile),'submissions'))));
 });

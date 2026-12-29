@@ -23,8 +23,8 @@ function worker(request){
   p.stdout.on('data',chunk=>{out+=chunk.toString('utf8');if(out.length>1000){oversized=true;p.kill('SIGKILL');}});
   p.stdin.on('error',()=>{});
   p.on('error',()=>{clearTimeout(stop);resolve({status:'blocked'});});
-  p.on('close',code=>{clearTimeout(stop);try{if(code!==0||oversized)throw Error();const result=JSON.parse(out);if(!['submitted','settled','blocked'].includes(result.status))throw Error();resolve(result);}catch{resolve({status:'blocked'});}});
-  p.stdin.end(JSON.stringify(body));
+  p.on('close',code=>{clearTimeout(stop);try{if(code!==0||oversized)throw Error();const result=JSON.parse(out);if(!['submitted','settled','ready','blocked'].includes(result.status))throw Error();resolve(result);}catch{resolve({status:'blocked'});}});
+  p.stdin.end(JSON.stringify(request.mode==='check-profile'?request:body));
  });
 }
 export async function checkLiveScope(dir,m,{test=false,deadline=Date.now()+90_000}={}){
@@ -36,8 +36,21 @@ export async function checkLiveScope(dir,m,{test=false,deadline=Date.now()+90_00
  const scope=await preflightLive(rpc,m,cp,e.records,{test});
  return {status:'read-only-verified',approval:manifestApproval(m),...scope,confirmedActions:e.records.length};
 }
+// Explicit owner-local startup check; separate from keyless checkLiveScope.
+// Only sanitized short-lived per-actor workers read individual profiles.
+export async function checkLiveProfiles(dir,m,{test=false,deadline=Date.now()+30_000}={}){
+ const cp=loadState(dir);replay(cp);validateLiveManifest(m,cp,{test});
+ const approval=manifestApproval(m);
+ const results=await Promise.all(cp.config.actors.map(async ({id})=>{
+  const answer=await worker({dir:path.resolve(dir),manifest:m,approval,test,deadline,mode:'check-profile',actor:id});
+  return answer.status==='ready'?{id,status:'ready'}:{id,status:'blocked',stage:['profile','journal','key'].includes(answer.stage)?answer.stage:'worker'};
+ }));
+ return {status:results.every(x=>x.status==='ready')?'local-profiles-verified':'local-profiles-blocked',actors:results};
+}
 export function makeLiveTransport(m,{approveManifest,explicitExecute=false,test=false}={}){
  assert(explicitExecute===true&&approveManifest===manifestApproval(m),'Explicit owner execution and exact reviewed manifest digest required');
+ if(!test)assert(!['1','true'].includes(String(process.env.POP_READONLY).toLowerCase()),'Read-only environment cannot run live research');
+ let profilesChecked=false;
  return {kind:test?'bounded-local-signed':'bounded-live',async syncPrefix(dir,{maxActions=1,deadline=Infinity,coordinatorToken}={}){
   assert(Number.isSafeInteger(maxActions)&&maxActions>=1&&maxActions<=32,'Invalid sync action limit');
   return withLock(dir,async()=>{
@@ -75,6 +88,15 @@ export function makeLiveTransport(m,{approveManifest,explicitExecute=false,test=
     if(e.pending){if(!await reconcile())return finish('blocked','uncertain-live-submission-no-retry');}
     else await preflightLive(rpc,m,cp,e.records,{test});
     if(isStopped(dir))return finish('blocked','owner-stopped');
+    // Check every actor before the first new inference/reservation in this
+    // invocation. A resumed signed pending transaction is always reconciled
+    // first, since settlement does not need a credential. The actual signer
+    // still independently reloads and validates each profile before signing.
+    if(!profilesChecked){
+     const profiles=await checkLiveProfiles(dir,m,{test,deadline:bound});
+     if(profiles.status!=='local-profiles-verified')return finish('blocked','live-actor-profiles-blocked');
+     profilesChecked=true;
+    }
     let count=0;
     for(const event of events.slice(e.records.length)){
      if(count>=maxActions)break;

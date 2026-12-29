@@ -4,38 +4,107 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ethers } from 'ethers';
-import { loadEnvFiles } from '@poa-box/cli/lib/env-load';
 import { createSigner } from '@poa-box/cli/lib/signer';
-import { acquireSubmissionLock,loadSubmission,startSubmission,transitionJournal } from '@poa-box/cli/lib/submission-recovery';
+import { acquireSubmissionLock,journalFile,startSubmission,transitionJournal } from '@poa-box/cli/lib/submission-recovery';
 import { createRequire } from 'node:module';
 // Resolve the exact core dependency used by the installed CLI, not an
 // independently versioned ambient recovery implementation.
 const require=createRequire(import.meta.url);
-const {submissionIntentKey}=createRequire(require.resolve('@poa-box/cli/lib/submission-recovery'))('@poa-box/core/execute/recovery');
+const {submissionIntentKey,normalizeSubmissionRecovery}=createRequire(require.resolve('@poa-box/cli/lib/submission-recovery'))('@poa-box/core/execute/recovery');
+const {parse:parseEnv}=createRequire(require.resolve('@poa-box/cli/lib/env-load'))('dotenv');
 import { loadState } from './state.mjs';
 import { assert,eq,isHash,manifestApproval,validateLiveManifest,ScopedRpc,preflightLive } from './live-scope.mjs';
 import { loadEvidence,persistEvidence,checkPendingForSigner,stopCheck,reconcilePending } from './live-evidence.mjs';
 
+const MAX_PROFILE_BYTES=65536;
+const privateRegular=(p,uid)=>p.uid===uid&&p.isFile()&&p.nlink===1&&!(p.mode&0o077)&&p.size<=MAX_PROFILE_BYTES;
+// Parse exactly the already checked inode. Never re-open via loadEnvFiles:
+// a replaced path could otherwise redirect the credential read after lstat.
+function readPrivateRegular(file,before,uid){
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)|(fs.constants.O_NONBLOCK??0));
+ try{
+  const p=fs.fstatSync(fd);
+  assert(privateRegular(p,uid)&&p.dev===before.dev&&p.ino===before.ino&&p.size===before.size,'Actor profile changed during check');
+  const raw=Buffer.alloc(p.size+1);let n=0;
+  while(n<raw.length){const count=fs.readSync(fd,raw,n,raw.length-n,null);if(!count)break;n+=count;}
+  const end=fs.fstatSync(fd);
+  assert(n===p.size&&privateRegular(end,uid)&&end.size===p.size&&end.mtimeMs===p.mtimeMs&&end.ctimeMs===p.ctimeMs,'Actor profile changed during check');
+  return raw.subarray(0,n);
+ }finally{fs.closeSync(fd);}
+}
 function validateProfile(spec,m,{settle=false}={}){
  const home=path.dirname(spec.profile), uid=process.getuid?.();
  const h=fs.lstatSync(home), p=fs.lstatSync(spec.profile);
- assert(uid!==undefined&&h.uid===uid&&p.uid===uid&&h.isDirectory()&&p.isFile()&&!(h.mode&0o077)&&!(p.mode&0o077)&&fs.realpathSync(home)===home&&fs.realpathSync(spec.profile)===spec.profile,'Explicit private actor profile required (0700 directory, 0600 regular .env, no symlink)');
+ assert(uid!==undefined&&h.uid===uid&&h.isDirectory()&&!(h.mode&0o077)&&privateRegular(p,uid)&&fs.realpathSync(home)===home&&fs.realpathSync(spec.profile)===spec.profile,'Explicit private actor profile required (0700 directory, 0600 regular .env, no links, <=64 KiB)');
  process.env.POP_AGENT_HOME=home;
  if(settle)return;
+ const parsed=parseEnv(readPrivateRegular(spec.profile,p,uid));
+ assert(parsed.POP_DEFAULT_CHAIN===String(m.chainId)&&eq(parsed.POP_ADDRESS,spec.address)&&eq(parsed.POP_ORG_ID,m.orgId)&&(!parsed.POP_AGENT_HOME||parsed.POP_AGENT_HOME===home),'Explicit actor profile does not exactly bind approved address, chain, organization and private journal home');
+ assert(!['1','true'].includes(String(parsed.POP_READONLY).toLowerCase())&&!['1','true'].includes(String(process.env.POP_READONLY).toLowerCase()),'Explicit actor profile is read-only');
+ // Only the variables consumed by the scoped signer are installed. Preserve
+ // the ordinary CLI signer checks without allowing unrelated profile settings
+ // to override network/environment behavior in this private subprocess.
+ for(const name of ['POP_PRIVATE_KEY','POP_ADDRESS','POP_ORG_ID','POP_DEFAULT_CHAIN']){
+  assert(!process.env[name]||process.env[name]===parsed[name],'Conflicting inherited actor identity');
+  if(parsed[name]!==undefined)process.env[name]=parsed[name];
+ }
  process.env.POP_ENV_FILE=spec.profile;
- loadEnvFiles();
- assert(process.env.POP_DEFAULT_CHAIN===String(m.chainId)&&eq(process.env.POP_ADDRESS,spec.address)&&eq(process.env.POP_ORG_ID,m.orgId)&&process.env.POP_AGENT_HOME===home,'Explicit actor profile does not exactly bind approved address, chain, organization and private journal home');
- assert(process.env.POP_READONLY!=='1','Explicit actor profile is read-only');
+}
+// Private worker only: keep existing CLI recovery format and locking, but
+// never follow journal aliases or accept a terminal journal for another actor.
+// Missing submissions/ and journal are normal for a fresh local identity.
+function privateJournalPath(spec,m){
+ const home=path.dirname(spec.profile),uid=process.getuid(),dir=path.join(home,'submissions');
+ const file=journalFile(m.chainId,spec.address);
+ assert(file===path.join(dir,`${m.chainId}-${spec.address.toLowerCase()}.json`),'Actor journal path differs from reviewed scope');
+ const statIfPresent=p=>{try{return fs.lstatSync(p);}catch(e){if(e.code==='ENOENT')return;throw e;}};
+ const privateDir=(p,st)=>st.uid===uid&&st.isDirectory()&&!(st.mode&0o077)&&fs.realpathSync(p)===p;
+ const d=statIfPresent(dir);if(!d)return {file,uid};
+ assert(privateDir(dir,d),'Actor submission directory must be private and real');
+ const lock=statIfPresent(file+'.lock');
+ if(lock)assert(privateDir(file+'.lock',lock),'Actor submission lock must be private and real');
+ const st=statIfPresent(file);
+ if(st)assert(privateRegular(st,uid),'Actor journal must be a small owner-only regular file with no links');
+ return {file,uid,st};
+}
+function loadPrivateSubmission(spec,m){
+ const {file,uid,st}=privateJournalPath(spec,m);if(!st)return;
+ const prior=normalizeSubmissionRecovery(JSON.parse(readPrivateRegular(file,st,uid).toString('utf8')));
+ assert(prior.scope.chainId===m.chainId&&eq(prior.scope.accountAddress,spec.address),'Actor journal scope differs from reviewed actor');
+ return prior;
 }
 function sameJournal(record,pending,m){
  return record&&record.scope.chainId===m.chainId&&eq(record.scope.accountAddress,m.actors[pending.actor].address)&&record.kind==='transaction'&&record.nonce===pending.nonce&&eq(record.computedHash,pending.computedHash)&&(!record.txHash||eq(record.txHash,pending.computedHash))&&!record.authorizationKey&&eq(record.scope.intentKey,submissionIntentKey([{to:pending.built.tx.to,data:pending.built.tx.data,value:'0'}]));
 }
 
+// Local-only operator readiness check. Unlike submit, this creates no journal,
+// signs nothing, loads no RPC or provider, and emits only a fixed stage.
+function checkProfileReady(spec,m){
+ let stage='profile';
+ try{
+  validateProfile(spec,m,{settle:true});
+  stage='journal';
+  const prior=loadPrivateSubmission(spec,m);
+  assert(!prior||['succeeded','failed','replaced','aborted'].includes(prior.phase),'Actor has unresolved CLI submission');
+  stage='profile';
+  validateProfile(spec,m);
+  stage='key';
+  const wallet=new ethers.Wallet(process.env.POP_PRIVATE_KEY);
+  assert(eq(wallet.address,spec.address),'Actor key does not match reviewed address');
+  return {status:'ready'};
+ }catch{return {status:'blocked',stage};}
+}
 async function main(){
  // Parent supplies a small JSON request by stdin; all output is fixed public
  // status only. Even error stacks from libraries could contain secrets.
  const request=JSON.parse(fs.readFileSync(0,'utf8'));
  const {dir,manifest:m,approval,test,deadline,mode}=request;
+ if(mode==='check-profile'){
+  assert(Object.keys(request).sort().join(',')==='actor,approval,deadline,dir,manifest,mode,test'&&typeof test==='boolean'&&Number.isSafeInteger(deadline)&&Date.now()<deadline&&path.isAbsolute(dir),'Invalid actor readiness request');
+  const cp=loadState(dir);validateLiveManifest(m,cp,{test});
+  assert(approval===manifestApproval(m)&&Object.hasOwn(m.actors,request.actor),'Reviewed manifest and explicit actor required');
+  return checkProfileReady(m.actors[request.actor],m);
+ }
  assert(Object.keys(request).sort().join(',')==='approval,deadline,dir,manifest,mode,test'&&typeof test==='boolean'&&['submit','settle'].includes(mode)&&Number.isSafeInteger(deadline)&&path.isAbsolute(dir),'Invalid scoped signer request');
  assert(fs.existsSync(path.join(dir,'.run-lock')),'Scoped signer requires host state lock');
  const cp=loadState(dir);validateLiveManifest(m,cp,{test});
@@ -53,9 +122,10 @@ async function main(){
   // Settlement needs only the existing private profile directory/journal.
   // No signer/key loading at all for this operation.
   validateProfile(spec,m,{settle:true});
+  privateJournalPath(spec,m);
   const release=acquireSubmissionLock(m.chainId,spec.address);
   try{
-   const record=loadSubmission(m.chainId,spec.address);
+   const record=loadPrivateSubmission(spec,m);
    assert(sameJournal(record,pending,m),'Durable signer journal differs; use explicit owner reconciliation');
    assert(['submitting','submitted','unresolved','succeeded'].includes(record.phase),'Unexpected durable signer journal phase');
    if(record.phase!=='succeeded')transitionJournal(record,{type:'settle',status:'succeeded'});
@@ -64,11 +134,12 @@ async function main(){
  }
  const p=await checkPendingForSigner(dir,m,cp,e,rpc,{test,deadline});
  validateProfile(spec,m,{settle:true});
+ privateJournalPath(spec,m);
  const release=acquireSubmissionLock(m.chainId,spec.address);
  let journal;let stage='journal-precheck';
  try{
   // Block unresolved earlier submissions before reading/constructing key.
-  const prior=loadSubmission(m.chainId,spec.address);
+  const prior=loadPrivateSubmission(spec,m);
   assert(!prior||['succeeded','failed','replaced','aborted'].includes(prior.phase),'Actor has unresolved CLI submission');
   validateProfile(spec,m);
   stage='signer';

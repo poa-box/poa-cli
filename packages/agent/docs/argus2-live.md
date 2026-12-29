@@ -177,6 +177,34 @@ the actual hashes/address/version against reviewed release artifacts and
 fork results before authorizing real writes. Do not authorize a manifest
 simply because `check` passes or the software generated it.
 
+### Verify local actor profiles without network or signing
+
+Before dispatching research under the reviewed live manifest, verify
+the dedicated local credentials separately from the keyless chain check:
+
+```sh
+node packages/agent/scripts/argus2/live-cli.mjs check-profiles \
+  --state "$STATE" --manifest "$NEW_MANIFEST"
+```
+
+This operator-only command reads each profile in a separate sanitized short-lived
+subprocess, deriving its public address locally and checking the exact bound
+chain/org, private custody paths, and any unresolved CLI submission journal. It
+does not open the RPC, sign, generate inference, create journals or modify the
+checkpoint. Its output contains actor IDs and fixed readiness stages only.
+Resolve a blocked profile or journal before starting: `profile` means verify the
+absolute real path, owner-only permissions, exact actor/chain/org variables and
+that the dedicated profile is not marked read-only; `key` means the local key is
+missing/invalid or derives a different address; `journal` means inspect the
+unresolved or invalid CLI submission using the existing recovery process;
+`worker` means check the installed/built CLI and agent package or operation
+deadline. Never delete an unresolved submission to make the check pass. The live transport also performs this check
+before new inference/reservations in each run invocation, after any pending signed
+transaction reconciliation, so a missing/mismatched profile cannot silently
+strand the first research action. The actual signer still independently checks
+the selected actor immediately before signing. A readiness result is neither
+proof of funds nor authorization to transact.
+
 ### Deliberate bounded launch
 
 Only after the explicit review, start the operator-owned local inference
@@ -191,7 +219,9 @@ fixture is not an actual model, and production CLI refuses it. The same command 
 explicitly select the reviewed hosted provider **only with additional
 per-invocation external-data/cost authorization** as documented below. Clear
 inherited `POP_PRIVATE_KEY` and `POP_ENV_FILE` variables before live run;
-profile credentials remain only in the actor-specific subprocess.
+profile credentials remain only in the actor-specific subprocess. A live run also
+refuses inherited `POP_READONLY=1` (or `true`); the separate keyless and profile
+checks remain available in a read-only shell.
 
 ```sh
 node packages/agent/scripts/argus2/live-cli.mjs run \
