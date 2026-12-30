@@ -1,5 +1,6 @@
 import { request as httpRequest } from 'node:http';
 import { validateResult,validateUsage } from './cooperative.mjs';
+import { validateChatRequest,validateChatResponse } from './owner-chat-contract.mjs';
 
 const topics=[
  {title:'Portable inference receipts',objective:'Compare provider-neutral receipts against replay, prompt substitution and unavailable memory; propose an observable, falsifiable experiment.',falsification:'Reject the mechanism if an altered prompt or output is accepted under the same claimed receipt.'},
@@ -9,6 +10,11 @@ const topics=[
 /** Explicit test double. It simulates role decisions; it does not call any model. */
 export class FixtureProvider {
   label='fixture-not-a-model';
+  async chat(request,{signal}={}) {
+    validateChatRequest(request);
+    if(!signal||signal.aborted)throw new DOMException('Aborted','AbortError');
+    return {result:{reply:'Offline fixture reply from '+request.actor+'; no model was invoked.'},usage:null};
+  }
   async generate(request) {
     const a=request.action, context=JSON.parse(request.input);
     const topic=topics[(a.project-1)%topics.length];
@@ -138,6 +144,13 @@ export class LocalHttpProvider {
     return {available:true,model:this.model,endpoint:this.endpoint,inferenceVerified:false,note:'Model is listed; actual structured output is verified by a bounded run.'};
   }
   async generate(request,{signal}={}) {
+    return this.#decision(request,signal,parsed=>validateResult(request.action,parsed));
+  }
+  async chat(request,{signal}={}) {
+    validateChatRequest(request);
+    return this.#decision(request,signal,validateChatResponse);
+  }
+  async #decision(request,signal,validate) {
     if(!signal)throw new Error('Provider calls require a bounded abort signal');
     const data=await directLoopbackJson(this.endpoint,{
       method:'POST',signal,
@@ -159,6 +172,6 @@ export class LocalHttpProvider {
       usage=validateUsage({inputTokens:u.prompt_tokens,outputTokens:u.completion_tokens,source:'provider-reported'});
       if(usage.outputTokens>request.maxOutputTokens)throw new Error('Provider exceeded requested output token ceiling');
     }
-    return {result:validateResult(request.action,parsed),usage};
+    return {result:validate(parsed),usage};
   }
 }

@@ -182,3 +182,28 @@ test('owner stop during remote inference persists pending reservation, blocks ne
   const later=await x.run(dir);assert.equal(later.code,0,later.stderr);assert.equal(readResult(later).reason,'owner-stopped');
   assert.equal(x.calls.length,1);
 });
+
+test('actual owner chat CLI uses the same consent, TLS, credential protection, usage and reply schema boundary',async t=>{
+ const chatEntry=fileURLToPath(new URL('../../scripts/argus2/owner-chat-cli.mjs',import.meta.url));
+ let echo=false;
+ const x=await setup(t,({record,json})=>{
+  const input=JSON.parse(record.body.messages[1].content);
+  assert.equal(input.actor,'argus_critic');
+  json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({reply:echo?mockKey:'Advisory conversation only.'})}}],usage:{prompt_tokens:21,completion_tokens:11}});
+ });
+ const dir=x.state(),args=[chatEntry,'send','--state',dir,'--to','argus_critic','--message','How are you?','--json',...x.flags];
+ const invoke=flags=>new Promise((resolve,reject)=>{
+  const p=spawn(process.execPath,flags,{env:x.env});let stdout='',stderr='';
+  p.stdout.on('data',d=>stdout+=d);p.stderr.on('data',d=>stderr+=d);
+  p.on('error',reject);p.on('close',code=>resolve({code,stdout,stderr}));
+ });
+ const denied=await invoke(args.slice(0,-1));assert.equal(denied.code,1);assert.equal(x.calls.length,0);
+ const r=await invoke(args),out=readResult(r);assert.equal(r.code,0,r.stderr);assert.equal(out.turn.responses[0].reply,'Advisory conversation only.');
+ assert.equal(out.turn.responses[0].usage.outputTokens,11);assert.equal(x.calls.length,1);
+ assert.equal(x.calls[0].headers.authorization,'Bearer '+mockKey);
+ assert.ok(!JSON.stringify(x.calls[0].body).includes(mockKey));
+ assert.equal(x.calls[0].body.store,false);assert.equal(Object.hasOwn(x.calls[0].body,'tools'),false);
+ echo=true;const failed=await invoke(args),f=readResult(failed);assert.equal(failed.code,1);assert.equal(f.turn.responses[0].status,'unknown');assert.equal(x.calls.length,2);
+ assert.ok(!fs.readFileSync(path.join(dir,'owner-chat','transcript.json'),'utf8').includes(mockKey));
+ assert.equal(replay(loadState(dir)).providerCalls,0);
+});
