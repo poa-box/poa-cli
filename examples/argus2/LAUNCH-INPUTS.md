@@ -176,3 +176,57 @@ node --test examples/argus2/prepare-argus2-launch-input.node.mjs
 Tests use synthetic public identities/hashes and deliberately absent actor
 profiles, verify exact downstream shapes, and prevent network access. They
 are not evidence of any actual user deployment or receipt.
+
+## Owned-source v2 launch seed (local, no hand edits)
+
+Run the independent owned-node release, setup-plan, ballot, and finalization
+checks in [OPERATOR-OWNED-SETUP.md](OPERATOR-OWNED-SETUP.md). Create a fresh
+owned release report **after** setup finalization, using the same two-source
+policy. Keep the generated JSON files on the operator's private filesystem.
+The independent finalization report must contain an actual matching transaction
+index from the transaction and receipt; the seed helper never invents one.
+
+Explicitly choose one routine transport, using the exact reviewed socket.
+The light client is not an appropriate substitute for the full node used to
+found the organization (the founding transaction may need 15M gas).
+For the reviewed local-full source with id `owned-a` (matching the runbook example):
+
+```sh
+umask 077
+printf '%s\n' '{"mode":"local-full","provenance":"operator-owned:owned-a"}' > "$REVIEW_DIR/transport.json"
+RPC=http://127.0.0.1:18545/  # Replace with the exact owned-a endpoint in your reviewed policy.
+```
+
+For the pinned local-light preview, first obtain the independently reviewed
+finalized **beacon** root using the operator startup runbook; do not use
+an execution block hash or state root. Select the actual light client
+socket. The release anchor comes from the independent full-node report:
+
+```sh
+umask 077
+jq -n --slurpfile release "$REVIEW_DIR/owned-verified-release-post-setup.json" \
+  --arg root "$TRUSTED_BEACON_ROOT" \
+  '{mode:"local-light",clientRevision:"c753f37f95c889beeb88b770d5cc2b0a714bda1f",checkpointRoot:$root,anchor:$release[0].executionAnchor}' \
+  > "$REVIEW_DIR/transport.json"
+RPC=http://127.0.0.1:8545/  # Replace with the independently reviewed light-client socket.
+```
+
+Use the live-seed command from section 3 with these additional flags
+(before `--out`), the explicit local `--rpc "$RPC"`, and the one actual
+`--setup-finalization "$SETUP_FINAL_TX"`:
+
+```sh
+--transport-policy "$REVIEW_DIR/transport.json" \
+--setup-finalization-report "$ROOT/owned-verified-setup-finalization.json" \
+--release-report "$REVIEW_DIR/owned-verified-release-post-setup.json"
+```
+
+Set `POP_LOCAL_ONLY=1`, unset conflicting RPC overrides, and ensure the
+artifact paths are absolute, regular owner-only files. The seed helper is
+offline; it verifies exact policy, reviewed release shape, canonical setup
+locator, cap/timing, source/anchor consistency and recent execution anchor.
+It cannot prove that the operator's two independent sources were honest,
+that a supplied beacon root is authentic, or that an isolated provider is
+live. The runtime must independently check all actual chain and mode-specific
+facts, establish a fresh manifest and obtain the operator's explicit approval
+before writes. Nothing in this command migrates an existing live manifest.

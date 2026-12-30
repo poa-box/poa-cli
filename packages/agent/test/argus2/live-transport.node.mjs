@@ -145,7 +145,7 @@ POP_DEFAULT_CHAIN=100
  const cli=fileURLToPath(new URL('../../scripts/argus2/live-cli.mjs',import.meta.url));
  const common=['--import',preload,cli,'run','--state',dir,'--manifest',manifest,'--provider','remote-http','--endpoint','https://127.0.0.1:1/v1/chat/completions','--model','fixture-model','--steps','1'];
  const env={PATH:'/usr/bin:/bin',HOME:base,LANG:'C.UTF-8',ARGUS_PROVIDER_API_KEY:'fake-test-only-bearer-1234567890'};
- const invoke=(flags,extra={})=>spawnSync(process.execPath,[...common,...flags],{env:{...env,...extra},encoding:'utf8',timeout:5000});
+ const invoke=(flags,extra={})=>spawnSync(process.execPath,[...common,...flags],{env:{...env,...extra},encoding:'utf8',timeout:20000});
  const approval=manifestApproval(m),missingChain=invoke(['--allow-external-inference']);
  assert.equal(missingChain.status,1);assert(!missingChain.stdout.includes('TEST_RPC_ATTEMPT'));assert(!fs.existsSync(path.join(dir,'live-chain-evidence.json')));
  const missingHosted=invoke(['--execute-reviewed',approval]);

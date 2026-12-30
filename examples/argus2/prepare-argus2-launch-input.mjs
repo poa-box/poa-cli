@@ -9,6 +9,9 @@ import { ethers } from 'ethers';
 import { deriveOrgId } from '@poa-box/core/tx/org';
 import { DEFAULT_LIMITS, VERSION, digest, validateConfig, verifyCheckpoint } from '../../packages/agent/scripts/argus2/state.mjs';
 import { isAddr, isHash, ZERO, eq, num, qty, verifyRpcUrl } from '../../packages/agent/scripts/argus2/live-scope.mjs';
+import { REVIEWED_RELEASE } from '../../packages/agent/scripts/argus2/reviewed-release.mjs';
+import owned from './operator-rpc-sources.cjs';
+import releaseGate from './prepare-argus2-pin-plan.cjs';
 
 const ACTORS=['argus_researcher','argus_critic','argus_steward'];
 // The agreed initial charter, also checked by the actual read-only pin
@@ -158,14 +161,82 @@ function freshState(meta,dir){
     'Fresh runtime checkpoint does not match identity/configuration manifests');
   return checkpoint;
 }
+const DECIMAL=/^(?:0|[1-9][0-9]{0,15})$/;
+const QUANTITY=/^0x(?:0|[1-9a-f][0-9a-f]*)$/;
+const LIGHT_REV='c753f37f95c889beeb88b770d5cc2b0a714bda1f';
+function decimalString(x,label,{nonzero=false}={}){
+  check(typeof x==='string'&&DECIMAL.test(x)&&Number.isSafeInteger(Number(x))&&(!nonzero||Number(x)>0),'Invalid '+label);
+  return x;
+}
+function reportPolicy(report,expectedStatus){
+  check(report?.status===expectedStatus&&report.chainId===100&&report.source===REVIEWED_RELEASE.source,'Expected exact independently reviewed direct Static report');
+  const p=report.rpcPolicy;check(p&&typeof p==='object'&&!Array.isArray(p),'Local seed requires independently owned source report');
+  const {policyDigest,...raw}=p,verified=owned.validatePolicy(raw,{checkEnvironment:false});
+  check(JSON.stringify(verified)===JSON.stringify(p),'Invalid independent source policy digest or metadata');
+  return verified;
+}
+/** A local seed is derived from separately generated owner-reviewed artifacts.
+ * It cannot prove the prior observations or authorize a send; the runtime
+ * must verify the full mode-specific evidence against the pinned provider. */
+function localTransport(meta,pin,values){
+  check(meta.deploymentTarget==='release-static','Local live transport supports only direct Static founding');
+  const p=values.transport,setupReport=values.setupFinalizationReport,releaseReport=values.releaseReport;
+  check(p?.mode==='local-full'||p?.mode==='local-light','Choose explicit local-full or local-light transport; no fallback');
+  const releaseSources=reportPolicy(releaseReport,'STATIC_RELEASE_READ_ONLY_VERIFIED');
+  releaseGate.requireStaticReleaseEvidence(releaseReport.release);
+  const setupSources=reportPolicy(setupReport,'STATIC_SETUP_FINALIZATION_READ_ONLY_VERIFIED');
+  check(releaseSources.policyDigest===setupSources.policyDigest,'Independent source policy changed; review a fresh setup report and release anchor');
+  // The report binds the actual finalization to the selected org / genesis
+  // and reviewed setup cap/timing. The hash/location are observations, not
+  // synthesized by this helper; retain and recheck them before approval.
+  check(eq(setupReport.orgId,pin.orgId)&&eq(setupReport.genesisTxHash,pin.genesisTxHash)&&setupReport.proposal?.id==='0'&&Array.isArray(setupReport.current?.issuance)
+    &&setupReport.current.issuance.length===3&&setupReport.current.issuance[0]===pin.epochCap&&setupReport.current.issuance[1]===pin.maxAward&&setupReport.current.issuance[2]==='0'
+    &&Array.isArray(setupReport.current?.timing)&&JSON.stringify(setupReport.current.timing)===JSON.stringify(Object.values(pin.bindingTiming)),'Selected setup report differs from the reviewed org/genesis/issuance/timing');
+  const f=setupReport.finalization;
+  check(f&&meta.agents.some(a=>eq(a,f.actor))&&typeof f.blockNumber==='string'&&QUANTITY.test(f.blockNumber)&&BigInt(f.blockNumber)>0n,'Missing actual finalized setup location and member');
+  check(Array.isArray(values.bootstrapFinalizations)&&values.bootstrapFinalizations.length===1&&eq(values.bootstrapFinalizations[0],f.txHash),'Explicit setup finalization hash does not match verified report');
+  check(typeof setupReport.anchor?.number==='string'&&QUANTITY.test(setupReport.anchor.number)&&BigInt(f.blockNumber)<=BigInt(setupReport.anchor.number)&&isHash(setupReport.anchor.hash),'Setup finalization not inside the independently checked finalized anchor');
+  const bootstrapFinalizations=[{txHash:hash(f.txHash,'setup hash'),blockNumber:decimalString(BigInt(f.blockNumber).toString(),'setup block',{nonzero:true}),blockHash:hash(f.blockHash,'setup block hash'),transactionIndex:decimalString(f.transactionIndex,'setup transaction index')}];
+  const rpc=owned.literal(values.rpc).endpoint;
+  for(const name of ['POP_GNOSIS_RPC','POP_RPC_URL'])if(process.env[name])check(owned.literal(process.env[name]).endpoint===rpc,'Conflicting local RPC environment override');
+  const a=releaseReport.executionAnchor;
+  exact(a,['number','hash','stateRoot','timestamp','provenance'],'independent execution anchor');
+  const anchor={number:decimalString(a.number,'execution anchor block',{nonzero:true}),hash:hash(a.hash,'execution block hash'),stateRoot:hash(a.stateRoot,'execution state root'),timestamp:decimalString(a.timestamp,'execution anchor timestamp',{nonzero:true}),provenance:a.provenance};
+  // Exact anchor comes from the owner-selected *current* two-node release
+  // report, never the genesis hash or a daemon self-description.
+  check(a.provenance==='operator-independent:'+releaseSources.policyDigest&&JSON.stringify(anchor)===JSON.stringify(releaseReport.executionAnchor),'Execution anchor differs from independent release report');
+  check(typeof releaseReport.anchor?.number==='string'&&QUANTITY.test(releaseReport.anchor.number)&&BigInt(releaseReport.anchor.number)===BigInt(anchor.number)&&eq(releaseReport.anchor.hash,anchor.hash)&&typeof releaseReport.anchor.timestamp==='string'&&QUANTITY.test(releaseReport.anchor.timestamp)&&BigInt(releaseReport.anchor.timestamp)===BigInt(anchor.timestamp),'Execution anchor disagrees with report header');
+  check(BigInt(anchor.number)>=BigInt(f.blockNumber),'Independent anchor predates setup finalization');
+  const now=Math.floor(Date.now()/1000);check(Number(anchor.timestamp)>=now-3600&&Number(anchor.timestamp)<=now+15,'Execution anchor timestamp is stale or in the future; obtain a fresh owned report');
+  let transport;
+  if(p.mode==='local-full'){
+    exact(p,['mode','provenance'],'owned full-node transport');
+    const source=releaseSources.sources.find(x=>x.endpoint===rpc);
+    check(source&&p.provenance==='operator-owned:'+source.id,'Full node must be an explicitly selected independently reviewed owned source');
+    transport={mode:p.mode,provenance:p.provenance};
+  }else{
+    exact(p,['mode','clientRevision','checkpointRoot','anchor'],'reviewed light transport');
+    check(p.clientRevision===LIGHT_REV,'Use the exact reviewed pinned light client build');
+    check(JSON.stringify(p.anchor)===JSON.stringify(anchor),'Light execution anchor differs from independent release report');
+    const checkpointRoot=hash(p.checkpointRoot,'trusted finalized beacon block root');
+    check(!eq(checkpointRoot,anchor.hash)&&!eq(checkpointRoot,anchor.stateRoot)&&!eq(checkpointRoot,REVIEWED_RELEASE.genesisHash),'Beacon checkpoint root must be separately reviewed, not an execution hash or state root');
+    transport={mode:p.mode,clientRevision:LIGHT_REV,checkpointRoot,anchor};
+  }
+  return {rpc,transport,bootstrapFinalizations};
+}
 /** Seed shape is exactly what live-prepare consumes. No observed code hashes,
  * nonces, issuance facts, receipt block hashes or approval are manufactured. */
 export function makeLiveSeed(meta,stateDir,priorPin,values){
   const cp=freshState(meta,stateDir),pin=verifiedPinInput(meta,priorPin);
+  const local=Object.hasOwn(values,'transport');
   exact(values,['rpc','registry','bootstrapFinalizations','notBeforeMs','expiresAtMs','taskPayoutRaw',
-    'maxTxGas','voteExecuteGas','maxFeePerGasWei','maxPriorityFeePerGasWei','maxTotalGasWei','maxActorGasWei','confirmations'],'live seed inputs');
-  let rpc;
-  try{rpc=verifyRpcUrl(values.rpc);}catch{throw new Error('Explicit credential-free root HTTPS RPC required');}
+    'maxTxGas','voteExecuteGas','maxFeePerGasWei','maxPriorityFeePerGasWei','maxTotalGasWei','maxActorGasWei','confirmations',...(local?['transport','setupFinalizationReport','releaseReport']:[])],'live seed inputs');
+  let rpc,transport,location;
+  if(local){({rpc,transport,bootstrapFinalizations:location}=localTransport(meta,pin,values));}
+  else {
+    check(!owned.independentEnv(),'Local-only seed requires explicit reviewed transport and owned-source reports; no HTTPS fallback');
+    try{rpc=verifyRpcUrl(values.rpc);}catch{throw new Error('Explicit credential-free root HTTPS RPC required');}
+  }
   const registry=address(values.registry);
   check(![meta.founder,...meta.agents].some(a=>eq(a,registry)),'Registry cannot be a founder or agent EOA');
   check(Array.isArray(values.bootstrapFinalizations)&&values.bootstrapFinalizations.length>=1&&values.bootstrapFinalizations.length<=(meta.deploymentTarget==='release-static'?1:8),
@@ -195,26 +266,27 @@ export function makeLiveSeed(meta,stateDir,priorPin,values){
   const limits={notBeforeMs,expiresAtMs,maxActions,maxProjects,taskPayoutRaw:values.taskPayoutRaw,
     maxTxGas,voteExecuteGas,maxFeePerGasWei:values.maxFeePerGasWei,maxPriorityFeePerGasWei:values.maxPriorityFeePerGasWei,
     maxTotalGasWei:values.maxTotalGasWei,maxActorGasWei:values.maxActorGasWei,confirmations};
-  return {chainId:100,rpc,orgId:pin.orgId,registry,actors,limits,bootstrapFinalizations};
+  return {chainId:100,rpc,orgId:pin.orgId,registry,actors,limits,bootstrapFinalizations:location??bootstrapFinalizations,...(transport?{transport}:{})};
 }
 
 const PIN_OPTIONS=['identity-root','org-id','genesis-tx-hash','bootstrap-vote-minutes','epoch-cap-raw','max-award-raw',
   'min-vote-minutes','review-delay-seconds','execution-window-seconds','out'];
 const LIVE_OPTIONS=['identity-root','state','pin-input','setup-input','registry','rpc','setup-finalization','not-before-ms','expires-at-ms',
   'task-payout-raw','max-tx-gas','vote-execute-gas','max-fee-per-gas-wei','max-priority-fee-per-gas-wei',
-  'max-total-gas-wei','max-actor-gas-wei','confirmations','out'];
+  'max-total-gas-wei','max-actor-gas-wei','confirmations','out','transport-policy','setup-finalization-report','release-report'];
 const HELP=`Offline Argus II operator input assembly — no verification or transactions.
   setup --identity-root ABS_DIR --org-id BYTES32 --genesis-tx-hash BYTES32
       --bootstrap-vote-minutes N --epoch-cap-raw WEI --max-award-raw WEI
       --min-vote-minutes N --review-delay-seconds N --execution-window-seconds N
       --out ABS_NEW_JSON
   live-seed --identity-root ABS_DIR --state ABS_FRESH_STATE --setup-input ABS_JSON
-      --registry PUBLIC_ADDRESS --rpc ROOT_HTTPS_RPC
+      --registry PUBLIC_ADDRESS --rpc ROOT_HTTPS_RPC_OR_EXPLICIT_LOOPBACK
       --setup-finalization FINALIZED_TX_HASH [--setup-finalization NEXT_TX_HASH ...]
       --not-before-ms UNIX_MS --expires-at-ms UNIX_MS --task-payout-raw WEI
       --max-tx-gas N --vote-execute-gas N --max-fee-per-gas-wei WEI
       --max-priority-fee-per-gas-wei WEI --max-total-gas-wei WEI --max-actor-gas-wei WEI
       --confirmations N --out ABS_NEW_JSON
+      [--transport-policy OWNER_JSON --setup-finalization-report OWNER_JSON --release-report OWNER_JSON]
 Every authorization value is explicit; no approval digest or verification claim.
 Run the separate read-only static setup planner and live manifest prepare/check before
 reviewing any execution. No actor profile or credential is opened.`;
@@ -232,9 +304,13 @@ function argumentsFor(argv) {
   const counts=new Map();
   for(const token of parsed.tokens){const n=(counts.get(token.name)??0)+1;counts.set(token.name,n);
     check(n===1||token.name==='setup-finalization','Duplicate scalar option');}
-  for(const k of allowed)if(k!=='pin-input'&&k!=='setup-input')check(Object.hasOwn(parsed.values,k)&&parsed.values[k]!==''&&parsed.values[k]!==undefined,
+  for(const k of allowed)if(!['pin-input','setup-input','transport-policy','setup-finalization-report','release-report'].includes(k))check(Object.hasOwn(parsed.values,k)&&parsed.values[k]!==''&&parsed.values[k]!==undefined,
     'Missing explicit --'+k);
-  if(mode==='live-seed')check(Boolean(parsed.values['pin-input'])!==Boolean(parsed.values['setup-input']),'Provide exactly one --setup-input (legacy --pin-input alias)');
+  if(mode==='live-seed'){
+    check(Boolean(parsed.values['pin-input'])!==Boolean(parsed.values['setup-input']),'Provide exactly one --setup-input (legacy --pin-input alias)');
+    const n=['transport-policy','setup-finalization-report','release-report'].filter(k=>Object.hasOwn(parsed.values,k)).length;
+    check(n===0||n===3,'Explicit local seed requires all three --transport-policy, --setup-finalization-report and --release-report');
+  }
   return{mode,v:parsed.values};
 }
 export function main(argv) {
@@ -253,7 +329,10 @@ export function main(argv) {
       notBeforeMs:integer(v['not-before-ms'],'not-before milliseconds'),expiresAtMs:integer(v['expires-at-ms'],'expiry milliseconds'),
       taskPayoutRaw:v['task-payout-raw'],maxTxGas:integer(v['max-tx-gas'],'max tx gas'),voteExecuteGas:integer(v['vote-execute-gas'],'vote execute gas'),
       maxFeePerGasWei:v['max-fee-per-gas-wei'],maxPriorityFeePerGasWei:v['max-priority-fee-per-gas-wei'],
-      maxTotalGasWei:v['max-total-gas-wei'],maxActorGasWei:v['max-actor-gas-wei'],confirmations:integer(v.confirmations,'confirmations')});
+      maxTotalGasWei:v['max-total-gas-wei'],maxActorGasWei:v['max-actor-gas-wei'],confirmations:integer(v.confirmations,'confirmations'),
+      ...(v['transport-policy']?{transport:readLocalJson(v['transport-policy'],'Reviewed transport policy'),
+        setupFinalizationReport:readLocalJson(v['setup-finalization-report'],'Verified setup finalization report'),
+        releaseReport:readLocalJson(v['release-report'],'Verified owned release report')}: {})});
   }
   writeOutput(v.out,result);
   console.log(JSON.stringify({status:'local-input-created-unverified',kind:mode,

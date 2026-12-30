@@ -4,6 +4,7 @@
 // No credentials, keys, publication, signing, wallet reads, or RPC writes.
 const fs = require('node:fs');
 const path = require('node:path');
+const owned=require('./operator-rpc-sources.cjs');
 const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'argus2-static-release.json'), 'utf8'));
 const ENDPOINTS = Object.freeze({
   latest: 'https://api.studio.thegraph.com/query/73367/poa-gnosis-v-1/version/latest',
@@ -45,8 +46,11 @@ function parseInputs(release, setup, ballot) {
       return rows.length === 1 && same(rows[0].root, m.root) && same(rows[0].implementation, m.implementation) && rows[0].version === m.version;
     }), 'Reviewed release report roots differ from pinned manifest');
   let at = anchor(release.anchor), org, proposal;
+  const rpcPolicy=release.rpcPolicy;
+  if(rpcPolicy!==undefined){const {policyDigest,...raw}=rpcPolicy;owned.samePolicy(rpcPolicy,raw);must(typeof policyDigest==='string','Missing owned source policy binding');}
   must(at.number >= manifest.observedBlock, 'Release report predates pinned release');
   if (setup !== undefined) {
+    must(JSON.stringify(setup.rpcPolicy)===JSON.stringify(rpcPolicy),'Setup and release source policies differ');
     must(setup?.status === 'UNSIGNED_REVIEW_ONLY' && setup.chainId === 100 &&
       setup.deploymentTarget === 'release-static' && setup.releaseSource === manifest.sourceCommit,
       'Provide the independently verified fresh direct Static setup plan');
@@ -69,6 +73,7 @@ function parseInputs(release, setup, ballot) {
     org = {id:genesis.orgId,tx:genesis.hash,block:blockNumber(genesis.block),modules};
   }
   if (ballot !== undefined) {
+    must(JSON.stringify(ballot.rpcPolicy)===JSON.stringify(rpcPolicy),'Ballot and release source policies differ');
     must(org && setup, 'Verified setup ballot requires the independently verified setup plan');
     must(['STATIC_SETUP_BALLOT_READ_ONLY_VERIFIED','STATIC_SETUP_FINALIZATION_READ_ONLY_VERIFIED'].includes(ballot?.status) &&
       ballot.chainId===100 && ballot.source===manifest.sourceCommit && same(ballot.orgId,org.id) &&
@@ -90,7 +95,7 @@ function parseInputs(release, setup, ballot) {
     if (verified.number>at.number) at=verified;
     proposal={id:org.modules.hybridVoting.toLowerCase()+'-0',proposalId:'0',tx:p.txHash,block};
   }
-  return {at,org,proposal};
+  return {at,org,proposal,...(rpcPolicy?{rpcPolicy}:{})};
 }
 // These are exactly the ordinary FETCH_INFRASTRUCTURE_ADDRESSES selections,
 // extended only with a pinned block argument and _meta. Tested for parity.
@@ -205,17 +210,30 @@ async function request(fetchImpl,url,query,variables) {
   must(response.ok,'Graph HTTP error '+response.status);
   return readSmallBody(response);
 }
-async function checkIndex(input, endpoint='latest', fetchImpl=fetch) {
-  must(Object.hasOwn(ENDPOINTS,endpoint),'Choose reviewed endpoint label: latest, current, or previous');
-  const url=ENDPOINTS[endpoint];
+async function checkIndex(input, endpoint='latest', fetchImpl=fetch, {operatorIndex}={}) {
+  const independent=input.rpcPolicy!==undefined||owned.independentEnv();
+  must(!independent||operatorIndex,'Independent setup requires an explicit --operator-index loopback Graph node; no hosted fallback');
+  let url, label, query;
+  if(operatorIndex){
+    must(endpoint==='latest','Do not combine an owned index and a hosted endpoint selection');
+    url=owned.literal(operatorIndex,{graph:true}).endpoint;label='operator-owned';
+    query=async(q,variables)=>{
+      const parsed=await owned.directPost(url,{query:q,variables},{graph:true,timeoutMs:30000,maxBytes:1_000_000});
+      must(parsed&&typeof parsed.data==='object'&&parsed.data!==null&&(parsed.errors===undefined||(Array.isArray(parsed.errors)&&parsed.errors.length===0)),'Owned Graph query refused or returned errors');
+      return parsed.data;
+    };
+  }else{
+    must(Object.hasOwn(ENDPOINTS,endpoint),'Choose reviewed endpoint label: latest, current, or previous');
+    url=ENDPOINTS[endpoint];label=endpoint;query=(q,vars)=>request(fetchImpl,url,q,vars);
+  }
   const variables={at:null,...(input.org?{orgId:input.org.id}:{}),
     ...(input.proposal?{proposalCompositeId:input.proposal.id}:{})};
-  const latest=validateSnapshot(await request(fetchImpl,url,makeQuery(input,true),variables),input,false);
-  if (NAMED_DEPLOYMENTS[endpoint]) must(latest.deployment===NAMED_DEPLOYMENTS[endpoint], 'Named endpoint deployment CID differs from verified publication; refuse');
+  const latest=validateSnapshot(await query(makeQuery(input,true),variables),input,false);
+  if (!operatorIndex && NAMED_DEPLOYMENTS[endpoint]) must(latest.deployment===NAMED_DEPLOYMENTS[endpoint], 'Named endpoint deployment CID differs from verified publication; refuse');
   // Graph _meta for a historical *number* may omit its hash; pin by the reviewed hash.
-  const pinned=validateSnapshot(await request(fetchImpl,url,makeQuery(input,false),{at:{hash:input.at.hash}}),input,true);
+  const pinned=validateSnapshot(await query(makeQuery(input,false),{at:{hash:input.at.hash}}),input,true);
   must(latest.deployment===pinned.deployment,'Indexer deployment changed during readiness check; retry');
-  return {status:'ARGUS_INDEX_READ_ONLY_VERIFIED', endpoint:url, label:endpoint, head:latest,
+  return {status:'ARGUS_INDEX_READ_ONLY_VERIFIED', endpoint:url, label, head:latest,
     reviewedBlock:pinned, matchingRoots:ROOT_NAMES.length,
     ...(input.org?{indexedGenesis:input.org.tx}:{}),...(input.proposal?{indexedProposal:input.proposal.tx}:{}),
     note:'Index projection only. Re-run on-chain release and receipt gates before every reviewed write. No signing, publication or authorization performed.'};
@@ -239,18 +257,19 @@ async function main(argv) {
   try {
     const parsed=parseArgs({args:argv,strict:true,allowPositionals:false,tokens:true,options:{
       'release-report':{type:'string'},'setup-plan':{type:'string'},'setup-ballot':{type:'string'},
-      endpoint:{type:'string',default:'latest'},help:{type:'boolean'},
+      endpoint:{type:'string',default:'latest'},'operator-index':{type:'string'},help:{type:'boolean'},
     }});
     const names=parsed.tokens.filter(x=>x.kind==='option').map(x=>x.name);
     must(new Set(names).size===names.length,'Duplicate option');
+    must(!parsed.values['operator-index']||!names.includes('endpoint'),'Choose either owned index or hosted endpoint, not both');
     values=parsed.values;
   } catch {throw Error('Invalid index readiness arguments; see --help and never pass credentials');}
-  if (values.help) {console.log('Usage: node check-argus2-index.cjs --release-report FILE [--endpoint latest|current|previous] [--setup-plan FILE [--setup-ballot FILE]]');return;}
+  if (values.help) {console.log('Usage: node check-argus2-index.cjs --release-report FILE [--endpoint latest|current|previous | --operator-index LOOPBACK_GRAPH_URL] [--setup-plan FILE [--setup-ballot FILE]]');return;}
   must(values['release-report'],'Missing --release-report');
   const input=parseInputs(readJSON(values['release-report']),
     values['setup-plan']?readJSON(values['setup-plan']):undefined,
     values['setup-ballot']?readJSON(values['setup-ballot']):undefined);
-  console.log(JSON.stringify(await checkIndex(input,values.endpoint),null,2));
+  console.log(JSON.stringify(await checkIndex(input,values.endpoint,fetch,{operatorIndex:values['operator-index']}),null,2));
 }
 if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error('Index readiness refused: '+e.message);process.exitCode=1;});
 module.exports={ENDPOINTS,NAMED_DEPLOYMENTS,INFRA,ORG_FIELDS,manifest,parseInputs,makeQuery,validateSnapshot,checkIndex};

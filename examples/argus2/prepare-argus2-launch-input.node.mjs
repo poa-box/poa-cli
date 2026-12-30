@@ -291,3 +291,46 @@ test('new direct Static inputs require exact graph+brain recipe and bind it to a
  assert.throws(()=>makeLiveSeed(s.meta,different,pin,vs),/does not match/);
  assert.doesNotThrow(()=>makeLiveSeed(s.meta,s.state,pin,vs));
 });
+
+function ownedSeedFixture(t){
+  const s=setup(t,{target:'release-static'}),pin=makePinInput(s.meta,pinValues),owned=require('./operator-rpc-sources.cjs'),{staticManifest:m}=require('./prepare-argus2-pin-plan.cjs');
+  const rpcPolicy=owned.validatePolicy({version:1,mode:'operator-independent',independenceAttested:true,sources:[
+    {id:'full-a',endpoint:'http://127.0.0.1:18545',nodeId:'host-a',kind:'full-node'},
+    {id:'full-b',endpoint:'http://127.0.0.1:28545',nodeId:'host-b',kind:'full-node'}]},{checkEnvironment:false});
+  const n=50049505,tick=Math.floor(Date.now()/1000),executionAnchor={number:String(n),hash:hash(123),stateRoot:hash(124),timestamp:String(tick),provenance:'operator-independent:'+rpcPolicy.policyDigest};
+  const hex=n=>'0x'+n.toString(16),anchor={number:hex(n),hash:executionAnchor.hash,timestamp:hex(tick)};
+  const release={registry:m.implementationRegistry,roots:Object.entries(m.activeRoots).map(([name,x])=>({name,...x})),code:Object.entries(m.candidateCode).map(([name,x])=>({name,...x})),factories:m.factoryPointers,liquidity:{initialized:true,deposit:'10',claims:'1',solidarity:'2'}};
+  const releaseReport={status:'STATIC_RELEASE_READ_ONLY_VERIFIED',chainId:100,source:REVIEWED_RELEASE.source,rpcPolicy,anchor,executionAnchor,release};
+  const setupFinalizationReport={status:'STATIC_SETUP_FINALIZATION_READ_ONLY_VERIFIED',chainId:100,source:REVIEWED_RELEASE.source,rpcPolicy,anchor,orgId:pin.orgId,genesisTxHash:pin.genesisTxHash,proposal:{id:'0'},finalization:{txHash:hash(22),blockNumber:hex(n-1),blockHash:hash(55),actor:s.pub.agents[0],transactionIndex:'7'},current:{issuance:[pin.epochCap,pin.maxAward,'0'],timing:Object.values(pin.bindingTiming)}};
+  const values={...liveValues,bootstrapFinalizations:[hash(22)],rpc:'http://127.0.0.1:8545',releaseReport,setupFinalizationReport,
+    transport:{mode:'local-light',clientRevision:'c753f37f95c889beeb88b770d5cc2b0a714bda1f',checkpointRoot:hash(45),anchor:executionAnchor}};
+  return {s,pin,values};
+}
+test('owned light and full launch seeds use reviewed exact locator and explicit transport',t=>{
+  const {s,pin,values}=ownedSeedFixture(t),light=makeLiveSeed(s.meta,s.state,pin,values);
+  assert.deepEqual(light.transport,values.transport);
+  assert.deepEqual(light.bootstrapFinalizations,[{txHash:hash(22),blockNumber:'50049504',blockHash:hash(55),transactionIndex:'7'}]);
+  const full=makeLiveSeed(s.meta,s.state,pin,{...values,rpc:'http://127.0.0.1:18545',transport:{mode:'local-full',provenance:'operator-owned:full-a'}});
+  assert.deepEqual(full.transport,{mode:'local-full',provenance:'operator-owned:full-a'});
+  for(const mutate of [
+    v=>{v.rpc='https://rpc.example.com'},v=>{v.rpc='http://localhost:8545'},
+    v=>{v.setupFinalizationReport.finalization.transactionIndex='0x7'},
+    v=>{v.setupFinalizationReport.orgId=hash(999)},v=>{v.bootstrapFinalizations=[hash(24)]},
+    v=>{v.transport.checkpointRoot=v.transport.anchor.hash},v=>{v.transport.clientRevision='unreviewed'},
+    v=>{v.transport.anchor.timestamp='100';v.releaseReport.anchor.timestamp='0x64'},
+    v=>{v.releaseReport.rpcPolicy.policyDigest='invalid'},v=>{v.releaseReport.release.roots=[]},
+    v=>{v.transport={mode:'local-full',provenance:'operator-owned:full-a'}},
+  ]){const candidate=structuredClone(values);mutate(candidate);assert.throws(()=>makeLiveSeed(s.meta,s.state,pin,candidate));}
+});
+test('actual offline CLI creates v2 seed from three owner-only reviewed artifacts, refuses partial flags',t=>{
+ const {s,pin,values}=ownedSeedFixture(t),p=path.join(s.root,'setup-input.json'),out=path.join(s.root,'v2-seed.json');
+ const save=(name,object)=>{const f=path.join(s.root,name);fs.writeFileSync(f,JSON.stringify(object),{mode:0o600});return f;};
+ save('setup-input.json',pin);
+ const args=liveArgs(s,p,out),si=args.indexOf('--setup-finalization');args.splice(si+2,2);
+ args[args.indexOf('--rpc')+1]=values.rpc;
+ const flags=['--transport-policy',save('transport.json',values.transport),'--setup-finalization-report',save('setup-report.json',values.setupFinalizationReport),'--release-report',save('release-report.json',values.releaseReport)];
+ const failure=exec(s,[...args,...flags.slice(0,2)]);assert.notEqual(failure.status,0);assert.ok(!fs.existsSync(out));
+ const r=exec(s,[...args,...flags]);assert.equal(r.status,0,r.stderr);
+ assert.deepEqual(JSON.parse(fs.readFileSync(out)),makeLiveSeed(s.meta,s.state,pin,values));assert.equal(fs.statSync(out).mode&0o777,0o600);
+ assert.ok(s.runtime.identities.every(a=>!fs.existsSync(path.join(s.root,a.id))));
+});

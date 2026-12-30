@@ -4,6 +4,9 @@ import { ethers } from 'ethers';
 import path from 'node:path';
 import { digest,verifyCheckpoint } from './state.mjs';
 import { REVIEWED_RELEASE } from './reviewed-release.mjs';
+import { isLocalManifest,verifyLocalTransport,makeLocalLiveRpc,verifyLocalChainIdentity,pinLocalLiveRpc,assertLocalIdentityFresh } from './local-live-rpc.mjs';
+import { assertSameHead } from './local-gnosis-rpc.mjs';
+export { verifyLocalTransport,assertLocalIdentityFresh };
 
 const {Interface,id,keccak256,defaultAbiCoder:abi,getAddress,hexValue}=ethers.utils;
 export const ZERO=ethers.constants.HashZero, ZA=ethers.constants.AddressZero;
@@ -47,15 +50,21 @@ function contractSpec(v,name){
 }
 export function validateLiveManifest(m,cp,{test=false,now=Date.now()}={}){
  verifyCheckpoint(cp);
- exactKeys(m,['version','purpose','releaseSource','configHash','runId','chainId','rpc','genesisHash','orgId','registry','modules','actors','limits','metadataPolicy','issuance','bootstrapFinalizations'],'manifest');
- assert(m.version===1&&m.purpose==='argus2-bounded-research'&&m.metadataPolicy==='fixed-labels-and-digest-only-no-publication','Unsupported live research policy');
+ const local=isLocalManifest(m);
+ exactKeys(m,['version','purpose','releaseSource','configHash','runId','chainId','rpc','genesisHash','orgId','registry','modules','actors','limits','metadataPolicy','issuance','bootstrapFinalizations',...(local?['transport']:[])],'manifest');
+ assert((m.version===1||local)&&m.purpose==='argus2-bounded-research'&&m.metadataPolicy==='fixed-labels-and-digest-only-no-publication','Unsupported live research policy');
  assert(m.releaseSource===REVIEWED_RELEASE.source,'Reviewed POP candidate source required');
  assert(Array.isArray(m.bootstrapFinalizations)&&m.bootstrapFinalizations.length<=8,'Explicit reviewed finalized setup prefix required');
- for(const [i,b] of m.bootstrapFinalizations.entries()){exactKeys(b,['proposalId','txHash','blockHash'],'bootstrap finalization');assert(b.proposalId===String(i)&&isHash(b.txHash)&&isHash(b.blockHash),'Invalid bootstrap finalization');}
+ for(const [i,b] of m.bootstrapFinalizations.entries()){
+  exactKeys(b,['proposalId','txHash','blockHash',...(local?['blockNumber','transactionIndex']:[])],'bootstrap finalization');
+  assert(b.proposalId===String(i)&&isHash(b.txHash)&&isHash(b.blockHash),'Invalid bootstrap finalization');
+  if(local){assert(qty(b.blockNumber,'bootstrap block number')>0n,'Invalid bootstrap block number');qty(b.transactionIndex,'bootstrap transaction index',BigInt(Number.MAX_SAFE_INTEGER));}
+ }
  assert(new Set(m.bootstrapFinalizations.map(b=>b.txHash.toLowerCase())).size===m.bootstrapFinalizations.length,'Duplicate bootstrap finalization');
  assert(m.configHash===cp.configHash&&m.runId===cp.config.runId&&isHash(m.genesisHash)&&isHash(m.orgId),'Manifest does not bind exactly to this checkpoint and chain');
  assert((test&&m.chainId===31337)||(!test&&m.chainId===100),'Only reviewed Gnosis production or isolated Anvil test transport is supported');
- verifyRpcUrl(m.rpc,{test});
+ if(local)verifyLocalTransport(m,{test});
+ else verifyRpcUrl(m.rpc,{test});
  contractSpec(m.registry,'registry');
  exactKeys(m.modules,Object.keys(TYPES),'modules');
  for(const [k,v] of Object.entries(m.modules))contractSpec(v,k);
@@ -142,6 +151,23 @@ export class ScopedRpc {
   finally{const waiter=this.waiters.shift();if(waiter)waiter();else this.active--;}
  }
 }
+// The manifest digest binds the transport policy. Existing version-one
+// manifests use their original HTTPS or isolated chain-31337 route. Version
+// two is explicit production local mode, never a use of test:true.
+export function makeLiveRpc(m,{test=false,deadline=Infinity,allowRawSend=false}={}){
+ if(isLocalManifest(m))return makeLocalLiveRpc(m,{test,deadline,allowRawSend});
+ assert(m?.version===1,'Unsupported live manifest version');
+ return new ScopedRpc(m.rpc,{test,deadline,allowRawSend});
+}
+export async function verifyLiveChainIdentity(rpc,m,{test=false,now=Date.now()}={}){
+ if(isLocalManifest(m)){assert(!test,'Local production mode cannot use test transport');return verifyLocalChainIdentity(rpc,m,{now});}
+ assert(m?.version===1,'Unsupported live manifest version');
+ assert(rawNum(await rpc.call('eth_chainId'))===BigInt(m.chainId),'RPC chain ID mismatch');
+ const genesis=await rpc.call('eth_getBlockByNumber',['0x0',false]);assert(genesis&&eq(genesis.hash,m.genesisHash),'Genesis changed');
+ const tip=await rpc.call('eth_getBlockByNumber',['latest',false]);assert(tip&&isHash(tip.hash),'Unable to pin preflight block');
+ return {tip,finalized:null,genesisStatus:'verified',mode:test?'isolated-test':'approved-https'};
+}
+export const pinLiveRpc=(rpc,tip,m)=>isLocalManifest(m)?pinLocalLiveRpc(rpc,tip,m):rpc;
 async function call(rpc,target,iface,name,args,tag){
  const ret=await rpc.call('eth_call',[{to:target,data:iface.encodeFunctionData(name,args),value:'0x0'},tag]);
  return iface.decodeFunctionResult(name,ret);
@@ -190,9 +216,9 @@ export async function captureContractBinding(rpc,proxy,tag='latest'){
 // The caller must re-run this before every signed transaction.
 export async function preflightLive(rpc,m,cp,records=[],{test=false,now=Date.now(),checkPendingNonces=true}={}){
  validateLiveManifest(m,cp,{test,now});
- assert(rawNum(await rpc.call('eth_chainId'))===BigInt(m.chainId),'RPC chain ID mismatch');
- const genesis=await rpc.call('eth_getBlockByNumber',['0x0',false]);assert(genesis&&eq(genesis.hash,m.genesisHash),'Genesis changed');
- const tip=await rpc.call('eth_getBlockByNumber',['latest',false]);assert(tip&&isHash(tip.hash),'Unable to pin preflight block');
+ const originalRpc=rpc,local=isLocalManifest(m);
+ const identity=await verifyLiveChainIdentity(originalRpc,m,{test,now}),{tip}=identity;
+ rpc=pinLiveRpc(originalRpc,tip,m);
  const tag=tip.number, timestamp=rawNum(tip.timestamp);
  assert(timestamp/604800n===qty(m.issuance.epoch),'PT issuance epoch changed');
  const mod=protocolManifest(m).modules;
@@ -241,7 +267,16 @@ export async function preflightLive(rpc,m,cp,records=[],{test=false,now=Date.now
  assert(Number(min)<=1440&&Number(timingMin)<=1440&&Number(delay)<=86400&&Number(window)>0 && Number(window)<=86400,'Incompatible binding vote timing');
  assert(pcount.eq(m.bootstrapFinalizations.length+records.filter(r=>r.kind==='project.propose').length),'Unreviewed outside proposal or missing confirmed proposal prefix');
  for(const b of m.bootstrapFinalizations){
-  const [tx,receipt]=await Promise.all([rpc.call('eth_getTransactionByHash',[b.txHash]),rpc.call('eth_getTransactionReceipt',[b.txHash])]);
+  let tx,receipt;
+  if(local){
+   // The ordinary hash index is bounded and lost on restart. In local mode
+   // setup receipts must come from the approved authenticated block location.
+   const {lookupAuthenticatedEnvelope}=await import('./live-history.mjs');
+   const found=await lookupAuthenticatedEnvelope(rpc,b.txHash,b,{deadline:originalRpc.deadline,tip});
+   assert(found,'Reviewed setup block/receipt unavailable in local history');
+   ({tx,receipt}=found);
+   assert(rawNum(receipt.blockNumber)===qty(b.blockNumber)&&rawNum(receipt.transactionIndex)===qty(b.transactionIndex)&&rawNum(receipt.blockNumber)<=rawNum(identity.finalized.number),'Local bootstrap finalization location or finality differs');
+  }else [tx,receipt]=await Promise.all([rpc.call('eth_getTransactionByHash',[b.txHash]),rpc.call('eth_getTransactionReceipt',[b.txHash])]);
   assert(tx&&receipt&&eq(tx.hash,b.txHash)&&eq(receipt.transactionHash,b.txHash)&&eq(tx.blockHash,b.blockHash)&&eq(receipt.blockHash,b.blockHash)&&eq(tx.to,mod.voting)&&eq(tx.input,V.encodeFunctionData('announceWinner',[b.proposalId]))&&rawNum(tx.value)===0n&&rawNum(receipt.status)===1n,'Reviewed setup finalization receipt differs');
   const canon=await rpc.call('eth_getBlockByNumber',[receipt.blockNumber,false]);
   assert(canon&&eq(canon.hash,b.blockHash)&&rawNum(tag)-rawNum(receipt.blockNumber)+1n>=BigInt(m.limits.confirmations),'Setup finalization not canonical/confirmed');
@@ -272,6 +307,12 @@ export async function preflightLive(rpc,m,cp,records=[],{test=false,now=Date.now
    assert(rawNum(atBlock)===nonceExpected&&rawNum(pending)===nonceExpected,'Actor nonce changed or pending transaction exists; reconcile before continuing');
   }
  }));
- const canonical=await rpc.call('eth_getBlockByNumber',[tag,false]);assert(canonical&&eq(canonical.hash,tip.hash),'Preflight block reorged');
- return {chainId:m.chainId,orgId:m.orgId,block:tag,blockHash:tip.hash,actorCount:n,ptCapRaw:epochCap.toString(),ptUsedRaw:used.toString(),binding:'static-and-reviewed',check:'read-only'};
+ const canonical=await originalRpc.call('eth_getBlockByNumber',[tag,false]);assert(canonical&&eq(canonical.hash,tip.hash),'Preflight block reorged');
+ if(local){
+  await assertSameHead(originalRpc,tip);
+  assertLocalIdentityFresh(m,identity);
+ }
+ return {chainId:m.chainId,orgId:m.orgId,block:tag,blockHash:tip.hash,actorCount:n,ptCapRaw:epochCap.toString(),ptUsedRaw:used.toString(),binding:'static-and-reviewed',check:'read-only',
+  ...(local?{source:identity.mode,genesisStatus:identity.genesisStatus,finalizedBlock:identity.finalized.number,finalizedBlockHash:identity.finalized.hash}:{}),
+ };
 }

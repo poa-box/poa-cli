@@ -5369,7 +5369,7 @@
     {
       "name": "rpc doctor",
       "kind": "command",
-      "description": "Read-only local Gnosis light-client capability and freshness check",
+      "description": "Read-only local Gnosis capability and freshness check",
       "readOnly": true,
       "broadcasts": false,
       "destructive": false,
@@ -5380,6 +5380,14 @@
           "type": "boolean",
           "description": "Require isolated loopback Gnosis reads; no public fallback",
           "required": true
+        },
+        "manifest": {
+          "type": "string",
+          "description": "Optional reviewed v2 local manifest JSON"
+        },
+        "state": {
+          "type": "string",
+          "description": "Optional checkpoint directory (requires manifest)"
         }
       }
     },
@@ -5408,6 +5416,10 @@
           "type": "boolean",
           "description": "Require isolated loopback Gnosis reads; no public fallback",
           "required": true
+        },
+        "manifest": {
+          "type": "string",
+          "description": "Optional reviewed v2 local manifest JSON"
         }
       }
     },

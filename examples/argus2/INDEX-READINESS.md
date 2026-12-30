@@ -22,6 +22,14 @@ addresses, with the latest indexed block at or beyond the reviewed anchor.
 The script uses no credentials and never writes, signs, publishes, or grants
 authorization. It reads only the reviewed public JSON reports, not profiles.
 
+For the distinct [operator-owned setup](OPERATOR-OWNED-SETUP.md), pass
+the owned release report and explicit `--operator-index` literal loopback
+Graph node URL (instead of `--endpoint`). With owned-source evidence or
+the local-only environment, a hosted endpoint is refused, and plan/ballot
+source-policy bindings must agree with the release report. No hosted
+fallback. This alternative requires a separately provisioned, verified
+local or privately forwarded index of the reviewed deployment.
+
 ## Index catch-up contingency
 
 The December 28/29 subgraph deployment with version label `461d29e` reindexes

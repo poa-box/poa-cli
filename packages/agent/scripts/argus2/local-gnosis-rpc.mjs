@@ -71,9 +71,16 @@ function gasCheck(method,params){
   if(calls.reduce((n,x)=>n+quantity(x.gas),0n)>MAX_LOCAL_GAS)throw new LocalRpcError('gas-cap');
  }else if(own(params[0],'gas')&&quantity(params[0].gas)>MAX_LOCAL_GAS)throw new LocalRpcError('gas-cap');
 }
-export class LocalGnosisRpc{
- constructor(options={}){
-  const selected=localPolicy(options),url=new URL(selected);this.hostname=url.hostname.replace(/^\[|\]$/g,'');this.port=Number(selected.match(/:(\d+)\/$/)[1]);this.deadline=options.deadline??Date.now()+90_000;this.timeoutMs=options.timeoutMs??8000;this.active=0;this.queue=[];this.seq=0;
+// Shared direct wire. The fixed method policy is private and cannot be
+// changed by a caller. Standalone LocalGnosisRpc never enables relay.
+class LocalRpcWire{
+ #methods;
+ #light;
+ #hostname;
+ #port;
+ constructor(selected,options,methods,{light=true}={}){
+  const url=new URL(selected);this.#hostname=url.hostname.replace(/^\[|\]$/g,'');this.#port=Number(selected.match(/:(\d+)\/$/)[1]);this.deadline=options.deadline??Date.now()+90_000;this.timeoutMs=options.timeoutMs??8000;this.active=0;this.queue=[];this.seq=0;
+  this.#methods=new Set(methods);this.#light=light;
   if(!Number.isSafeInteger(this.timeoutMs)||this.timeoutMs<1||this.timeoutMs>60_000)throw new LocalRpcError('policy-rejected');
  }
  async #request(path,body){
@@ -86,7 +93,7 @@ export class LocalGnosisRpc{
    return await new Promise((resolve,reject)=>{
     let timer,done=false;
     const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);error?reject(error):resolve(value);};
-    const req=http.request({hostname:this.hostname,port:this.port,path,method:body===undefined?'GET':'POST',agent:false,headers:body===undefined?{Accept:'application/json'}:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),Accept:'application/json'}},res=>{
+    const req=http.request({hostname:this.#hostname,port:this.#port,path,method:body===undefined?'GET':'POST',agent:false,headers:body===undefined?{Accept:'application/json'}:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),Accept:'application/json'}},res=>{
      if(res.statusCode<200||res.statusCode>=300){res.destroy();finish(new LocalRpcError(res.statusCode>=300&&res.statusCode<400?'redirect-rejected':'http-error'));return;}
      const parts=[];let total=0;
      res.on('data',chunk=>{total+=chunk.length;if(total>2_000_000){req.destroy();finish(new LocalRpcError('response-too-large'));return;}parts.push(chunk);});
@@ -102,8 +109,14 @@ export class LocalGnosisRpc{
  }
  status(){return this.#request('/status');}
  async call(method,params=[]){
-  if(!METHODS.has(method)||!Array.isArray(params))throw new LocalRpcError('policy-rejected');
-  gasCheck(method,params);
+  if(!this.#methods.has(method)||!Array.isArray(params))throw new LocalRpcError('policy-rejected');
+  if(this.#light)gasCheck(method,params);
+  if(method==='eth_sendRawTransaction'){
+   // The isolated signer is responsible for matching the computed hash to
+   // its durable reservation before relay; this wire accepts signed bytes
+   // only and never performs signing, nonce selection or auto-retry.
+   if(params.length!==1||typeof params[0]!=='string'||!/^0x[0-9a-fA-F]+$/.test(params[0])||params[0].length%2!==0||params[0].length>128_000)throw new LocalRpcError('policy-rejected');
+  }
   const id=++this.seq;
   const body=JSON.stringify({jsonrpc:'2.0',id,method,params});
   if(Buffer.byteLength(body)>128_000)throw new LocalRpcError('request-too-large');
@@ -118,6 +131,23 @@ export class LocalGnosisRpc{
   catch(e){if(e.code!=='unsupported-capability')throw e;h=await this.call('eth_getBlockByNumber',[tag,false]);}
   if(!h||!hash(h.hash)||!hash(h.stateRoot)||quantity(h.number)<0n||quantity(h.timestamp)<=0n)throw new LocalRpcError('state-unavailable');
   return h;
+ }
+}
+export class LocalGnosisRpc extends LocalRpcWire{
+ constructor(options={}){super(localPolicy(options),options,METHODS);}
+}
+// Internal manifest-bound production transport. Only the isolated signer
+// constructs a relay-enabled instance. The caller must validate the owner
+// manifest and explicitly select its endpoint; there is no runtime test mode.
+export class LocalLiveRpc extends LocalRpcWire{
+ constructor({rpc,mode,allowRawSend=false,env=process.env,...options}={}){
+  if(!['local-light','local-full'].includes(mode)||typeof rpc!=='string'||typeof allowRawSend!=='boolean')throw new LocalRpcError('policy-rejected');
+  const selected=localPolicy({rpc,env:{...env,POP_GNOSIS_RPC:env.POP_GNOSIS_RPC??rpc},chain:100});
+  // No arbitrary tracing or unlocked account methods. Complete block bodies
+  // and receipts are required for authenticated bounded history recovery.
+  const methods=[...METHODS,'eth_getBlockReceipts',...(allowRawSend?['eth_sendRawTransaction']:[])];
+  super(selected,options,methods,{light:mode==='local-light'});
+  Object.defineProperties(this,{localLive:{value:true,enumerable:true},localMode:{value:mode,enumerable:true}});
  }
 }
 function fresh(head,now,seconds){

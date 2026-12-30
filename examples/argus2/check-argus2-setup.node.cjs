@@ -199,3 +199,13 @@ test('current-scope reader refuses changed code, electorate, policy or setup eff
   }
  }finally{g.collectStaticRelease=old;}
 });
+
+test('owned setup canonical location requires matching transaction and receipt index',async()=>{
+ const fixture=tx('final'),common={number:'0x110'};
+ const get=change=>canonicalTx(mockTx(fixture,change),common,fixture.tx.hash,H,input.agents,{requireLocation:true});
+ await assert.rejects(get(()=>{}),/matching actual finalized transaction index/);
+ await assert.rejects(get(t=>{t.tx.transactionIndex='0x7';t.receipt.transactionIndex='0x8'}),/matching actual finalized transaction index/);
+ const checked=await get(t=>{t.tx.transactionIndex='0x7';t.receipt.transactionIndex='0x7'});
+ assert.equal(checked.location,'7');
+ assert.equal(checkFinalization(input,plan,checkProposal(input,plan,tx('proposal')),checked).transactionIndex,'7');
+});
