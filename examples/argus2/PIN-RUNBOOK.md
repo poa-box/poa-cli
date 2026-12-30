@@ -7,6 +7,14 @@ No command here grants permission to launch, fund, merge, vote, sign, publish,
 or start paid inference. Create identities only on the trusted operator
 computer. Never paste a key, mnemonic, or recovery material into a public input.
 
+For a setup without public RPC/hosted index requests, use the distinct
+[operator-owned founding workflow](OPERATOR-OWNED-SETUP.md). It requires
+two genuinely independent owned full nodes and the exact owned source
+policy for each release, plan and ballot verification. A single light
+client cannot supply this founding evidence. Do not use the ordinary
+commands below in a local-only terminal without explicitly selecting
+the owned-source alternative.
+
 ## 1. Verify the actual deployed release, before genesis
 
 The static release builds on POP #194 (`9e152e2ab624f26ed5216eb17db37de9dcbbd21c`).

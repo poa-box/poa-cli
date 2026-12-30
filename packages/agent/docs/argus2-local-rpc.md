@@ -7,7 +7,7 @@ startup and local metadata only: no authenticated peer state could be
 obtained in the cloud. No real Poa call, real revert or steady-state
 performance is claimed.
 
-The CLI and Argus use one strict read-method transport. It connects directly
+The keyless CLI and previews use the strict read-method transport. The reviewed v2 live signer has a separately gated relay path. It connects directly
 to a literal loopback socket, never forwards redirects or proxy settings,
 allows at most four in-flight requests, bounds payloads and responses, and
 does not expose signing/broadcast RPC. It relies on the operator to verify
@@ -24,7 +24,7 @@ are routed **before** dotenv/profile loading. They require explicit exported
 configuration (not a key profile). The selected endpoint must be a literal
 `http://127.0.0.1:PORT` or `http://[::1]:PORT`, root only, no credentials,
 queries, fragments, numeric aliases, or implicit port; an explicit `--rpc`
-or inherited `POP_RPC_URL` must match it. The standalone policy accepts the actually examined c753f37f preview build
+or inherited `POP_RPC_URL` must match it. The standalone v1 light-client policy accepts the actually examined c753f37f preview build
 only; a client update requires a review and revised pin. The default if unset is
 `http://127.0.0.1:8545`.
 
@@ -57,12 +57,65 @@ including `org deploy` even with `--dry-run`, fail before any provider,
 index or signer is loaded. The 15M-gas original deployment gate is unchanged.
 The 10M per call/batch daemon ceiling is enforced; there is no clamping,
 synthetic splitting, independent-call-as-batch, or fallback.
-A separately selected full RPC is required for the existing launch workflow.
+A separately selected full RPC is required for the legacy v1 launch workflow. A reviewed v2 local manifest instead binds the explicitly selected local-light or local-full source; this document describes only its keyless diagnostic and simulation surface, not live authorization.
 Before switching to ordinary launch CLI commands, explicitly unset
 `POP_GNOSIS_RPC`, `POP_RPC_URL` and any `POP_LOCAL_ONLY` override or set the
 reviewed HTTPS launch endpoint through the ordinary configuration; otherwise
 normal CLI provider selection can inherit the loopback URL. Prefer a
 command-scoped `POP_GNOSIS_RPC=http://127.0.0.1:8545` prefix for local-only commands.
+
+## V2 manifest-bound keyless diagnostics
+
+For an already prepared version-two manifest, its reviewed literal loopback
+RPC selects the transport. No `POP_GNOSIS_RPC` is necessary; if set, it
+and `--rpc` and `POP_RPC_URL` must match exactly after canonical root-path
+normalization. Version-one preview behavior is unchanged. For v2
+`local-light`, the pinned daemon, recent independently reviewed execution
+anchor, reviewed checkpoint root and fresh finalized/current ancestry are
+required. A missing numeric genesis is reported explicitly as
+`unavailable-anchor-verified`, never substituted with the expected hash.
+For v2 `local-full`, the explicitly owned node must prove numeric genesis,
+fresh current/finalized headers and peer readiness. Neither path can
+automatically switch source or contact HTTPS.
+
+```sh
+node dist/index.js rpc doctor --chain 100 --manifest "$MANIFEST" --local-only --json
+node dist/index.js rpc doctor --chain 100 --manifest "$MANIFEST" --state "$STATE" --local-only --json
+node dist/index.js rpc read --kind head --manifest "$MANIFEST" --local-only --json
+node dist/index.js rpc read --kind balance --address "$PUBLIC_ACTOR_ADDRESS" --manifest "$MANIFEST" --local-only --json
+```
+
+With a v2 manifest, generic reads of head, balance, code digest or confirmed
+nonce authenticate that same source and pin the exact head. They are public
+account facts, never checkpoint scope, a pending nonce guarantee, or launch
+authorization. A manifest without state checks transport identity, not checkpoint scope.
+Adding `--state` validates the manifest against the exact read-only
+checkpoint/evidence snapshot, checks present actor and reviewed static
+module bindings, and attempts the recorded prefix. The doctor also samples
+one finalized block's full ordered transaction and receipt lists; an
+empty block only demonstrates response shape, not a nonempty envelope or
+complete run recovery. Unsupported/pruned/mismatched history is reported
+separately. The light client can retain at most about 256 blocks (~21
+minutes on Gnosis), and a specific proof or body may be unavailable
+earlier. An owned full node has its own retention limits. For long runs,
+select the appropriate source in the reviewed manifest, never by fallback.
+
+The doctor uses read-only methods exclusively. Relay capability is
+documentation/owner metadata only; it never calls `eth_sendRawTransaction`
+or sends a test transaction. `ready` is only successful current registry
+and gas-estimate probes; `launchReady` is always false on this keyless
+command. `launchBlockers` explains failed probes, missing checkpoint
+scope, untested relay, and the need for separate actual launch, setup,
+funding and signer review. Even a positive synthetic simulation probe is
+not a successful real transaction or a deployment gate.
+
+The same `argus2 next` and `argus2 simulate` commands below use v2's
+manifest-bound transport and authenticated head when given a v2 manifest.
+They still never read credentials, write evidence, reserve a nonce, or
+sign/send. Graph simulation verifies the prefix on the exact same pinned
+head; a changed head or missing history blocks rather than retrying on a
+different chain or weakening the gate. Complete-intent mode remains
+history-unverified, never live authority.
 
 ## Exact next research action, keylessly
 
@@ -70,7 +123,7 @@ Complete the existing [launch/readiness procedure](../../../examples/argus2/PIN-
 and retain its owner-reviewed live manifest. This command needs the same
 checkpoint and manifest because actor identities, reviewed module
 bindings, limits and prior project/task identifiers must be exact. It
-does **not** open any signer profiles, use the manifest's HTTPS endpoint,
+does **not** open any signer profiles, use a v1 manifest's HTTPS endpoint,
 edit the manifest, dispatch a provider request, create a reservation, or
 write a checkpoint/evidence file. Use real, private directories and JSON
 files with owner-only permissions; symlink/hardlink/credential inputs are

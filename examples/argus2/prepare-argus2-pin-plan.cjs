@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const v = require('viem');
+const owned = require('./operator-rpc-sources.cjs');
 const manifestBytes=fs.readFileSync(path.join(__dirname,'argus2-pin-release.json'));
 if(crypto.createHash('sha256').update(manifestBytes).digest('hex')!=='5266beb526a0fb11a43f4377e4f12785faf61ecf90e0ebe0e72725e287eb3111')throw new Error('Reviewed release manifest changed; re-review before generating');
 function deepFreeze(x){if(x&&typeof x==='object'&&!Object.isFrozen(x)){for(const value of Object.values(x))deepFreeze(value);Object.freeze(x);}return x;}
@@ -298,22 +299,44 @@ function makePlan(input,facts){
  return {status:'UNSIGNED_REVIEW_ONLY',chainId:100,releaseSource:manifest.sourceCommit,...(isStatic(input)?{deploymentTarget:'release-static',release:facts.release,staticState:facts.staticState}:{}),anchor:facts.block,genesis:facts.genesis,fresh:facts.fresh,modules:facts.modules,sharedFactories:facts.sharedFactories,paymaster:facts.paymaster,actions,calls,batches:[calls,[]],bindingTiming:input.timing,liveTransportTimingReadyAfterVerifiedExecution:input.timing!==null,
   cliArgs:args,warning:'DO NOT submit automatically. Refresh this plan against both finalized RPCs immediately before an approved submission. The CLI invocation signs a real transaction and may pin metadata; independent member votes and explicit owner launch authorization required.'};
 }
-async function readTwoFinalized(collector){
- const readers=RPCS.map(url=>makeRPC(url));
- const tags=await Promise.all(readers.map(async r=>[await r('eth_chainId'),await r('eth_getBlockByNumber',['finalized',false])]));
+async function readTwoFinalized(collector,{operatorSources}={}){
+ // Existing public checks remain for the legacy explicit workflow. An
+ // independent/local-only invocation has no public fallback or retry.
+ const policy=operatorSources===undefined?undefined:owned.validatePolicy(operatorSources);
+ must(policy||!owned.independentEnv(),'Local-only setup requires explicit --operator-sources with two owned full nodes; no public fallback');
+ const readers=policy?policy.sources.map(x=>owned.makeOwnedRPC(x)):RPCS.map(url=>makeRPC(url));
+ const tags=await Promise.all(readers.map(async r=>{
+  const id=await r('eth_chainId');
+  if(policy)owned.requireOwnedGenesis(id,await r('eth_getBlockByNumber',['0x0',false]));
+  const block=await r('eth_getBlockByNumber',['finalized',false]);
+  if(policy)owned.verifiedBlock(block);
+  return [id,block];
+ }));
  must(tags.every(([id,b])=>BigInt(id)===100n&&b?.hash),'Wrong chain or finalized tag absent');
  const at=BigInt(tags[0][1].number)<BigInt(tags[1][1].number)?tags[0][1].number:tags[1][1].number;
  const blocks=await Promise.all(readers.map(r=>r('eth_getBlockByNumber',[at,false])));
  must(blocks.every(b=>b?.hash)&&same(blocks[0].hash,blocks[1].hash),'Providers disagree on finalized block');
+ let reviewed;
+ if(policy){
+  reviewed=owned.verifiedBlock(blocks[0]);
+  must(BigInt(reviewed.number)>=BigInt(staticManifest.observedBlock)&&reviewed.number===BigInt(at).toString()&&JSON.stringify(reviewed)===JSON.stringify(owned.verifiedBlock(blocks[1])),'Independent nodes disagree on exact finalized execution header');
+  for(let i=0;i<tags.length;i++)if(BigInt(tags[i][1].number)===BigInt(at))
+   must(JSON.stringify(owned.verifiedBlock(tags[i][1]))===JSON.stringify(reviewed),'Finalized tag differs from canonical block');
+ }
  const results=await Promise.all(readers.map((r,i)=>collector(r,blocks[i])));
  const anchors=await Promise.all(readers.map(r=>r('eth_getBlockByNumber',[at,false])));must(anchors.every(b=>b&&same(b.hash,blocks[0].hash)),'Finalized anchor changed during collection');
+ if(policy)must(anchors.every(b=>JSON.stringify(owned.verifiedBlock(b))===JSON.stringify(reviewed)),'Finalized execution header changed during collection');
  must(stringify(results[0])===stringify(results[1]),'Two providers disagree on exact fresh state; refuse');
- return {anchor:blocks[0],facts:results[0]};
+ return {anchor:blocks[0],facts:results[0],...(policy?{rpcPolicy:policy,executionAnchor:{...reviewed,provenance:'operator-independent:'+policy.policyDigest}}:{})};
 }
-async function prepare(raw){const input=validateInput(raw);const {facts}=await readTwoFinalized((r,b)=>collect(r,b,input));return makePlan(input,facts);}
-async function checkStaticRelease(){
- const {anchor,facts}=await readTwoFinalized(collectStaticRelease);requireStaticReleaseEvidence(facts);
- return {status:'STATIC_RELEASE_READ_ONLY_VERIFIED',chainId:100,source:staticManifest.sourceCommit,anchor:{number:anchor.number,hash:anchor.hash,timestamp:anchor.timestamp},release:facts,note:'Argus-relevant release roots, registered versions, factories and candidate bytecode verified. Not approval to activate, deploy or spend; refresh immediately before actual approved static genesis.'};
+async function prepare(raw,options){
+ const input=validateInput(raw);
+ const {facts,rpcPolicy}=await readTwoFinalized((r,b)=>collect(r,b,input),options);
+ return {...makePlan(input,facts),...(rpcPolicy?{rpcPolicy}:{})};
+}
+async function checkStaticRelease(options){
+ const {anchor,facts,rpcPolicy,executionAnchor}=await readTwoFinalized(collectStaticRelease,options);requireStaticReleaseEvidence(facts);
+ return {status:'STATIC_RELEASE_READ_ONLY_VERIFIED',chainId:100,source:staticManifest.sourceCommit,anchor:{number:anchor.number,hash:anchor.hash,timestamp:anchor.timestamp},release:facts,...(rpcPolicy?{rpcPolicy,executionAnchor}:{}),note:'Argus-relevant release roots, registered versions, factories and candidate bytecode verified. Not approval to activate, deploy or spend; refresh immediately before actual approved static genesis.'};
 }
 function readPublicInput(file){
  // Refuse hidden, non-JSON, symlink/hardlinked or oversized inputs without
@@ -322,7 +345,23 @@ function readPublicInput(file){
  try{const st=fs.lstatSync(file);must(st.isFile()&&!st.isSymbolicLink()&&st.nlink===1&&st.size<=65536,'Unsafe public input');return JSON.parse(fs.readFileSync(file,'utf8'));}
  catch{fail('Public setup input is not a readable small regular JSON file; never provide a credential file');}
 }
-if(require.main===module){
- (async()=>{must(process.argv.length===4,'Usage: node prepare-argus2-pin-plan.cjs --check-static-release <new-report.json> OR <public-input.json> <new-unsigned-plan.json>');const plan=process.argv[2]==='--check-static-release'?await checkStaticRelease():await prepare(readPublicInput(process.argv[2]));fs.writeFileSync(process.argv[3],JSON.stringify(plan,(_,x)=>typeof x==='bigint'?x.toString():x,2)+'\n',{flag:'wx',mode:0o600});console.log('Unsigned plan prepared; no signing, pinning, voting or transaction performed.');})().catch(e=>{console.error('Refused:',e.message);process.exitCode=1});
+function parseCli(argv){
+ const {parseArgs}=require('node:util');
+ const usage='Usage: node prepare-argus2-pin-plan.cjs --check-static-release <new-report.json> OR <public-input.json> <new-unsigned-plan.json> [--operator-sources <owned-source-policy.json>]';
+ let p;try{p=parseArgs({args:argv,strict:true,allowPositionals:true,tokens:true,options:{'check-static-release':{type:'string'},'operator-sources':{type:'string'},help:{type:'boolean'}}});}catch{fail(usage);}
+ const names=p.tokens.filter(x=>x.kind==='option').map(x=>x.name);must(new Set(names).size===names.length,usage);
+ if(p.values.help){must(argv.length===1,usage);return {help:usage};}
+ const release=p.values['check-static-release'];
+ must(release?p.positionals.length===0:p.positionals.length===2,usage);
+ const sources=p.values['operator-sources'];
+ return {release:!!release,input:release?undefined:p.positionals[0],out:release??p.positionals[1],options:sources?{operatorSources:owned.readPolicy(sources)}:{}};
 }
-module.exports={validateInput,collect,makePlan,prepare,checkStaticRelease,readTwoFinalized,collectStaticRelease,requireStaticReleaseEvidence,makeRPC,manifest,staticManifest,encode,decode,types,staticTypes,beaconSlot,countersSlot,permKey,abi};
+if(require.main===module){
+ (async()=>{
+  const args=parseCli(process.argv.slice(2));if(args.help){console.log(args.help);return;}
+  const plan=args.release?await checkStaticRelease(args.options):await prepare(readPublicInput(args.input),args.options);
+  fs.writeFileSync(args.out,JSON.stringify(plan,(_,x)=>typeof x==='bigint'?x.toString():x,2)+'\n',{flag:'wx',mode:0o600});
+  console.log('Unsigned plan prepared; no signing, pinning, voting or transaction performed.');
+ })().catch(e=>{console.error('Refused:',e.message);process.exitCode=1});
+}
+module.exports={validateInput,collect,makePlan,prepare,checkStaticRelease,readTwoFinalized,collectStaticRelease,requireStaticReleaseEvidence,makeRPC,manifest,staticManifest,encode,decode,types,staticTypes,beaconSlot,countersSlot,permKey,abi,parseCli};

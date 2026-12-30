@@ -4,6 +4,7 @@
 // the two approved effects. Never signs, submits, loads a profile or pins IPFS.
 const fs=require('node:fs'),path=require('node:path'),{parseArgs}=require('node:util'),v=require('viem');
 const g=require('./prepare-argus2-pin-plan.cjs');
+const owned=require('./operator-rpc-sources.cjs');
 const HV=require('../../src/abi/HybridVotingNew.json');
 const PT=require('../../src/abi/ParticipationToken.json');
 const EX=require('../../src/abi/Executor.json');
@@ -24,12 +25,14 @@ function events(receipt,address,abi,name){
  });
 }
 function one(list,message){must(list.length===1,message);return list[0];}
-async function canonicalTx(rpc,common,txHash,target,actors){
+async function canonicalTx(rpc,common,txHash,target,actors,{requireLocation=false}={}){
  const [tx,r]=await Promise.all([rpc('eth_getTransactionByHash',[txHash]),rpc('eth_getTransactionReceipt',[txHash])]);
  must(tx&&r&&same(tx.hash,txHash)&&same(r.transactionHash,txHash)&&BigInt(r.status)===1n&&qty(r.blockNumber)&&BigInt(r.blockNumber)<=BigInt(common.number)&&same(tx.blockHash,r.blockHash)&&same(tx.blockNumber,r.blockNumber)&&same(tx.to,target)&&same(r.to,target)&&same(tx.from,r.from)&&actors.some(a=>same(a,tx.from))&&BigInt(tx.value)===0n&&Array.isArray(r.logs),'Need a finalized successful exact direct transaction by a reviewed agent');
  const b=await rpc('eth_getBlockByNumber',[r.blockNumber,false]);
  must(b&&same(b.hash,r.blockHash)&&same(b.number,r.blockNumber)&&qty(b.timestamp),'Transaction is not canonical');
- return {tx,receipt:r,block:b};
+ const location=qty(tx.transactionIndex)&&qty(r.transactionIndex)&&BigInt(tx.transactionIndex)===BigInt(r.transactionIndex)?BigInt(tx.transactionIndex).toString():undefined;
+ if(requireLocation)must(location!==undefined,'Need matching actual finalized transaction index from both transaction and receipt');
+ return {tx,receipt:r,block:b,...(location!==undefined?{location}:{})};
 }
 function checkProposal(input,plan,transaction){
  const m=moduleMap(plan),{tx,receipt,block}=transaction;
@@ -59,7 +62,7 @@ function checkFinalization(input,plan,proposal,transaction){
  const caps=one(events(receipt,m.ParticipationToken.proxy,PT,'IssuanceLimitsSet'),'Missing unique IssuanceLimitsSet');
  const timing=one(events(receipt,m.HybridVoting.proxy,HV,'BindingTimingSet'),'Missing unique BindingTimingSet');
  must(caps.epochCap===input.epochCap&&caps.delegatedAwardCap===input.maxAward&&[timing.minimumVoteMinutes,timing.reviewDelaySeconds,timing.executionWindowSeconds].every((x,i)=>Number(x)===input.timing[i]),'Executed issuance/timing differ from the reviewed input');
- return {txHash:tx.hash,blockNumber:block.number,blockHash:block.hash,actor:tx.from};
+ return {txHash:tx.hash,blockNumber:block.number,blockHash:block.hash,actor:tx.from,...(transaction.location!==undefined?{transactionIndex:transaction.location}:{})};
 }
 async function readCurrent(rpc,block,input,plan,proposal,finalization){
  const m=moduleMap(plan),at=block.number,H=m.HybridVoting.proxy,P=m.ParticipationToken.proxy,T=m.TaskManager.proxy,E=m.Executor.proxy,A=m.MembershipAuthority.proxy;
@@ -101,21 +104,23 @@ async function checkSetupAt(rpc,common,input,reviewed,proposalTx,finalizationTx)
  must(pivot&&same(pivot.hash,reviewed.anchor.hash)&&same(pivot.number,reviewed.anchor.number)&&BigInt(pivot.number)<BigInt(common.number),'Reviewed pre-proposal anchor is missing or not historical');
  const fresh=await g.collect(rpc,pivot,input);
  const plan=g.makePlan(input,fresh);
- must(json(plan)===json(reviewed),'Compared plan differs from the independently reconstructed historical plan');
+ const {rpcPolicy,...reviewedBody}=reviewed;
+ must(json(plan)===json(reviewedBody),'Compared plan differs from the independently reconstructed historical plan');
  const H=moduleMap(plan).HybridVoting.proxy;
- const creation=await canonicalTx(rpc,common,proposalTx,H,input.agents);
+ const creation=await canonicalTx(rpc,common,proposalTx,H,input.agents,{requireLocation:reviewed.rpcPolicy!==undefined});
  must(BigInt(creation.block.number)>BigInt(pivot.number),'Proposal predates the reviewed fresh-state plan');
  const proposal=checkProposal(input,plan,creation);
  let finalization=null;
- if(finalizationTx){must(!same(finalizationTx,proposalTx),'Creation and finalization are distinct transactions');finalization=checkFinalization(input,plan,proposal,await canonicalTx(rpc,common,finalizationTx,H,input.agents));}
+ if(finalizationTx){must(!same(finalizationTx,proposalTx),'Creation and finalization are distinct transactions');finalization=checkFinalization(input,plan,proposal,await canonicalTx(rpc,common,finalizationTx,H,input.agents,{requireLocation:reviewed.rpcPolicy!==undefined}));}
  const current=await readCurrent(rpc,common,input,plan,proposal,finalization);
  return {proposal,finalization,current};
 }
-async function checkSetup(raw,reviewed,proposalTx,finalizationTx){
+async function checkSetup(raw,reviewed,proposalTx,finalizationTx,options={}){
  const input=g.validateInput(raw);
  must(input.deploymentTarget==='release-static'&&reviewed?.deploymentTarget==='release-static'&&reviewed?.status==='UNSIGNED_REVIEW_ONLY'&&qty(reviewed.anchor?.number)&&hash(reviewed.anchor?.hash)&&hash(proposalTx)&&(!finalizationTx||hash(finalizationTx)),'Use a reviewed direct Static plan and actual public transaction hashes');
- const {anchor,facts}=await g.readTwoFinalized((rpc,b)=>checkSetupAt(rpc,b,input,reviewed,proposalTx,finalizationTx));
- return {status:finalizationTx?'STATIC_SETUP_FINALIZATION_READ_ONLY_VERIFIED':'STATIC_SETUP_BALLOT_READ_ONLY_VERIFIED',chainId:100,source:g.staticManifest.sourceCommit,orgId:input.orgId,genesisTxHash:input.genesisTxHash,planAnchor:reviewed.anchor,anchor:{number:anchor.number,hash:anchor.hash,timestamp:anchor.timestamp},...facts,note:'Checks on-chain calldata, snapshot and effects, not IPFS labels or external inference. Independent voting/authorization and separate live prepare/check remain mandatory.'};
+ owned.samePolicy(reviewed.rpcPolicy,options.operatorSources);
+ const {anchor,facts,rpcPolicy,executionAnchor}=await g.readTwoFinalized((rpc,b)=>checkSetupAt(rpc,b,input,reviewed,proposalTx,finalizationTx),options);
+ return {status:finalizationTx?'STATIC_SETUP_FINALIZATION_READ_ONLY_VERIFIED':'STATIC_SETUP_BALLOT_READ_ONLY_VERIFIED',chainId:100,source:g.staticManifest.sourceCommit,orgId:input.orgId,genesisTxHash:input.genesisTxHash,planAnchor:reviewed.anchor,anchor:{number:anchor.number,hash:anchor.hash,timestamp:anchor.timestamp},...facts,...(rpcPolicy?{rpcPolicy,executionAnchor}:{}),note:'Checks on-chain calldata, snapshot and effects, not IPFS labels or external inference. Independent voting/authorization and separate live prepare/check remain mandatory.'};
 }
 function privateJson(file){
  must(typeof file==='string'&&path.isAbsolute(file)&&path.resolve(file)===file&&/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,98}\.json$/i.test(path.basename(file)),'Explicit normalized absolute visible JSON path required');
@@ -134,12 +139,12 @@ function load(file){
  }catch{throw Error('Input must be a bounded, owner-only regular JSON file (no links)');}finally{if(fd!==undefined)fs.closeSync(fd);}
 }
 async function main(argv){
- if(argv.length===1&&argv[0]==='--help'){console.log('Read-only proof of exact direct Static setup. --setup-input ABS_JSON --plan ABS_JSON --proposal-tx HASH [--finalization-tx HASH] --out ABS_NEW_JSON');return;}
- const names=['setup-input','plan','proposal-tx','finalization-tx','out'];let p;
+ if(argv.length===1&&argv[0]==='--help'){console.log('Read-only proof of exact direct Static setup. --setup-input ABS_JSON --plan ABS_JSON --proposal-tx HASH [--finalization-tx HASH] --out ABS_NEW_JSON [--operator-sources OWNER_JSON]');return;}
+ const names=['setup-input','plan','proposal-tx','finalization-tx','out','operator-sources'];let p;
  try{p=parseArgs({args:argv,strict:true,allowPositionals:false,tokens:true,options:Object.fromEntries(names.map(k=>[k,{type:'string'}]))});}catch{throw Error('Invalid options; see --help');}
- must(new Set(p.tokens.map(x=>x.name)).size===p.tokens.length&&names.filter(x=>x!=='finalization-tx').every(k=>p.values[k]),'Missing or duplicate explicit options');
+ must(new Set(p.tokens.map(x=>x.name)).size===p.tokens.length&&names.filter(x=>x!=='finalization-tx'&&x!=='operator-sources').every(k=>p.values[k]),'Missing or duplicate explicit options');
  const a=p.values,out=privateJson(a.out);must(!fs.existsSync(out),'Report destination already exists');
- const report=await checkSetup(load(a['setup-input']),load(a.plan),a['proposal-tx'],a['finalization-tx']);
+ const report=await checkSetup(load(a['setup-input']),load(a.plan),a['proposal-tx'],a['finalization-tx'],a['operator-sources']?{operatorSources:owned.readPolicy(a['operator-sources'])}:{});
  const fd=fs.openSync(out,'wx',0o600);try{fs.writeFileSync(fd,json(report)+'\n');fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
  console.log(report.status+'; no signing, pinning, voting or transaction performed.');
 }

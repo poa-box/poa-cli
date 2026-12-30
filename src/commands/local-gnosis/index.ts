@@ -5,9 +5,12 @@ import type { Argv } from 'yargs';
 const local = (y: Argv) => y.option('local-only', { type: 'boolean', demandOption: true, describe: 'Require isolated loopback Gnosis reads; no public fallback' });
 const unreachable = () => { throw new Error('Use the explicit local-only CLI entry point'); };
 export function registerRpcCommands(y: Argv) {
-  return y.command('doctor', 'Read-only local Gnosis light-client capability and freshness check', local, unreachable)
+  return y.command('doctor', 'Read-only local Gnosis capability and freshness check', a => local(a)
+      .option('manifest', { type: 'string', describe: 'Optional reviewed v2 local manifest JSON' })
+      .option('state', { type: 'string', describe: 'Optional checkpoint directory (requires manifest)' }), unreachable)
     .command('read', 'Read one pinned local public account fact (no index or signer)', a => local(a)
-      .option('kind', { type: 'string', demandOption: true, choices: ['head','balance','code','nonce'], describe: 'Read operation' }), unreachable)
+      .option('kind', { type: 'string', demandOption: true, choices: ['head','balance','code','nonce'], describe: 'Read operation' })
+      .option('manifest', { type: 'string', describe: 'Optional reviewed v2 local manifest JSON' }), unreachable)
     .demandCommand(1, 'Please specify a local RPC action');
 }
 export function registerArgus2Commands(y: Argv) {

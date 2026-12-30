@@ -6,7 +6,7 @@ import { ethers } from 'ethers';
 import { appendEvent,digest,verifyCheckpoint } from './state.mjs';
 import { apply,buildRequest,nextAction,replay,requestIdFor } from './cooperative.mjs';
 import { REVIEWED_RELEASE } from './reviewed-release.mjs';
-import { eq,isAddr,qty,protocolManifest,validateLiveManifest,proveContract,manifestApproval } from './live-scope.mjs';
+import { eq,isAddr,qty,protocolManifest,validateLiveManifest,proveContract,manifestApproval,makeLiveRpc,verifyLiveChainIdentity,pinLiveRpc,verifyLocalTransport } from './live-scope.mjs';
 import { applied,validateEvidence,verifyLivePrefix,buildReviewedUnsigned,verifyVoteSimulation,EVIDENCE } from './live-evidence.mjs';
 import { LocalGnosisRpc,LocalRpcError,MAX_LOCAL_GAS,localPolicy,authenticateHead,atHead,assertSameHead,quantity,hash,same } from './local-gnosis-rpc.mjs';
 const {Interface,id,keccak256,defaultAbiCoder:abi}=ethers.utils;
@@ -28,10 +28,37 @@ const TM_PERMS=rawKey(1,'poa.perm.tm.perms'), HV_CREATE=rawKey(0,'poa.perm.hv.cr
 const own=(o,k)=>Object.hasOwn(o??{},k);
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===keys.sort().join(',');
 const base={version:1,chainId:100,source:'owner-configured-loopback-light-client',localOnly:true,signed:false,sent:false,writeAuthorized:false};
+const localManifest=m=>m?.version===2;
+const baseFor=m=>localManifest(m)?{...base,source:m.transport?.mode==='local-full'?'owner-reviewed-loopback-full-node':'owner-reviewed-loopback-light-client',transportMode:['local-light','local-full'].includes(m.transport?.mode)?m.transport.mode:null}:base;
+const historyCodes=new Set(['history-unavailable','history-inconsistent','history-reorg','history-bound']);
 const blockView=(head,ageSeconds)=>({number:quantity(head.number).toString(),hash:head.hash,stateRoot:head.stateRoot,timestamp:quantity(head.timestamp).toString(),ageSeconds});
-const codeOf=e=>e instanceof LocalRpcError?e.code:'policy-rejected';
+const codeOf=e=>e instanceof LocalRpcError||e?.name==='LocalHistoryError'&&historyCodes.has(e.code)?e.code:'policy-rejected';
 const failure=e=>({status:codeOf(e),...(e instanceof LocalRpcError?e.details:{})});
 const need=(ok,code='policy-rejected')=>{if(!ok)throw new LocalRpcError(code);};
+// v1 keeps the separately selected local preview. v2 is strictly bound to
+// its reviewed manifest endpoint, including the optional CLI and env overrides.
+function boundPolicy(m,{rpc,env=process.env,chain=100}={}){
+ if(!localManifest(m))return localPolicy({rpc,env,chain});
+ const approved=verifyLocalTransport(m,{env});
+ const selected=localPolicy({rpc,env:{...env,POP_GNOSIS_RPC:env.POP_GNOSIS_RPC??m.rpc},chain});
+ need(selected===approved,'conflicting-endpoint');return approved;
+}
+function makeReadRpc(m,options){
+ boundPolicy(m,options);
+ return localManifest(m)?makeLiveRpc(m,{allowRawSend:false}):new LocalGnosisRpc(options);
+}
+async function authenticated(rpc,m){
+ if(!localManifest(m))return authenticateHead(rpc);
+ const identity=await verifyLiveChainIdentity(rpc,m),head=identity.tip;
+ return {head,identity,ageSeconds:Number(BigInt(Math.floor(Date.now()/1000))-quantity(head.timestamp))};
+}
+const pinnedFor=(rpc,head,m)=>localManifest(m)?pinLiveRpc(rpc,head,m):atHead(rpc,head);
+function identityView(identity,m){
+ if(!identity)return {};
+ return {chainIdentity:{mode:identity.mode,genesis:identity.genesisStatus,
+  finalized:blockView(identity.finalized,Number(BigInt(Math.floor(Date.now()/1000))-quantity(identity.finalized.timestamp))),
+  ...(identity.mode==='local-light'?{anchor:{number:m.transport.anchor.number,hash:m.transport.anchor.hash,stateRoot:m.transport.anchor.stateRoot,timestamp:m.transport.anchor.timestamp,status:'verified-in-selected-authenticated-ancestry'},checkpointRoot:m.transport.checkpointRoot,checkpointVerification:'owner-reviewed; not exposed by daemon'}:{nodeTrust:'explicit owner-operated full node'})}};
+}
 async function read(rpc,to,iface,name,args=[]){
  const data=iface.encodeFunctionData(name,args), result=await rpc.call('eth_call',[{to,data,value:'0x0'},'latest']);
  try{return iface.decodeFunctionResult(name,result);}catch{throw new LocalRpcError('invalid-response');}
@@ -121,27 +148,46 @@ export function graphCandidate(cp,evidence,actor,input){
  return {cp:detached,event:applied(detached).at(-1),kind:'hypothetical-next-action'};
 }
 async function probe(fn){try{return {status:'available',value:await fn()};}catch(e){return failure(e);}}
+async function prefixProof(rpc,m,cp,evidence,head,pinned){
+ try{await verifyLivePrefix(localManifest(m)?rpc:pinned,m,cp,evidence,Math.min(rpc.deadline,Date.now()+90_000),localManifest(m)?{tip:head}:undefined);}
+ catch(e){
+  if(e instanceof LocalRpcError&&e.code!=='state-unavailable'||e?.name==='LocalHistoryError'&&historyCodes.has(e.code))throw e;
+  if(e?.message==='Required local simulation head changed during prefix verification'||e?.message==='Receipt verification snapshot reorged')throw new LocalRpcError('head-changed');
+  throw new LocalRpcError('history-unavailable');
+ }
+}
 async function genesisEvidence(rpc,tag){
  return probe(async()=>{const header=await rpc.call('eth_getBlockByNumber',[tag,false]);need(header&&hash(header.hash),'state-unavailable');need(quantity(header.number)===0n&&same(header.hash,REVIEWED_RELEASE.genesisHash),'genesis-mismatch');return {number:'0',hash:header.hash};});
 }
 async function finalizedEvidence(rpc,status){
  return probe(async()=>{const f=status?.finalized;need(f&&Number.isSafeInteger(f.blockNumber)&&hash(f.blockHash),'state-unavailable');const h=await rpc.header(hex(f.blockNumber));need(same(h.hash,f.blockHash)&&quantity(h.number)===BigInt(f.blockNumber),'head-changed');const age=BigInt(Math.floor(Date.now()/1000))-quantity(h.timestamp);need(age>= -15n,'invalid-response');return {number:quantity(h.number).toString(),hash:h.hash,timestamp:quantity(h.timestamp).toString(),fresh:f.fresh===true&&age<=3600n};});
 }
-export async function doctorLocal(options={}){
- let rpc;
- try{rpc=new LocalGnosisRpc(options);}catch(e){return {...base,...failure(e),ready:false};}
+export async function doctorLocal({manifestFile,dir,...options}={}){
+ let rpc,m,snapshot,scope;
+ try{
+  need(!dir||manifestFile);
+  if(manifestFile){
+   m=privateJson(path.resolve(manifestFile));need(localManifest(m),'manifest-v2-required');
+   if(dir){snapshot=readSimulationState(dir,m);validateLiveManifest(m,snapshot.cp);validateEvidence(snapshot.evidence,snapshot.cp,m);}
+   scope={manifestDigest:manifestApproval(m),checkpointBinding:dir?'verified':'not-checked-no-state'};
+  }
+  rpc=makeReadRpc(m,options);
+ }catch(e){return {...baseFor(m),...failure(e),ready:false};}
+ const local=localManifest(m),full=local&&m.transport.mode==='local-full',outBase=baseFor(m);
+ const relay=local?{status:'not-tested-read-only',documented:full?'operator-owned-node-capability-unverified':'pinned-client-documents-raw-relay',sendProbe:false,writeAuthorized:false,note:'Never probes eth_sendRawTransaction; actual relay readiness requires separately authorized live lifecycle'}:undefined;
+
  const probes=await Promise.all([
   probe(async()=>{const n=quantity(await rpc.call('eth_chainId'));need(n===100n,'wrong-chain');return n.toString();}),
   probe(async()=>{const v=await rpc.call('web3_clientVersion');need(typeof v==='string','invalid-response');return v.slice(0,160).replace(/[^a-zA-Z0-9 ./+_():-]/g,'?');}),
   probe(async()=>await rpc.call('eth_syncing')===false?'fresh':'syncing'),
   probe(async()=>quantity(await rpc.call('net_peerCount')).toString()),
   probe(async()=>await rpc.call('net_listening')===true),
-  probe(async()=>{const s=await rpc.status();need(s&&['checkpoint','beacon','bootstrap','execution','running'].includes(s.startupStage),'invalid-response');return {startupStage:s.startupStage,rpcInitialized:s.rpcInitialized===true,latestFresh:s.latest?.fresh===true};}),
+  full?Promise.resolve({status:'not-applicable-full-node'}):probe(async()=>{const s=await rpc.status();need(s&&['checkpoint','beacon','bootstrap','execution','running'].includes(s.startupStage),'invalid-response');return {startupStage:s.startupStage,rpcInitialized:s.rpcInitialized===true,latestFresh:s.latest?.fresh===true};}),
  ]);
  const details=Object.fromEntries(['chain','client','sync','peers','listening','status'].map((k,i)=>[k,probes[i]]));
  let auth;
- try{auth=await authenticateHead(rpc);}catch(e){const unattempted={status:'not-attempted'};return {...base,...failure(e),ready:false,capabilities:{...details,contractRead:unattempted,estimate:unattempted,batch:unattempted,genesisNumeric:unattempted,genesisEarliest:unattempted,finalized:unattempted}};}
- const {head,ageSeconds,status}=auth, pinned=atHead(rpc,head), spec=registrySpec();
+ try{auth=await authenticated(rpc,m);}catch(e){const unattempted={status:'not-attempted'};return {...outBase,...failure(e),ready:false,...(local?{scope,launchReady:false,launchBlockers:[codeOf(e)],relay}:{}),capabilities:{...details,contractRead:unattempted,estimate:unattempted,batch:unattempted,genesisNumeric:unattempted,genesisEarliest:unattempted,finalized:unattempted}};}
+ const {head,ageSeconds,status,identity}=auth, pinned=pinnedFor(rpc,head,m), spec=registrySpec();
  const contractTx={to:spec.proxy,data:R.encodeFunctionData('orgOf',[ZERO]),value:'0x0',gas:hex(MAX_LOCAL_GAS)};
  // An actual small contract read and exact gas estimate are independent
  // capabilities; unsupported estimate never masquerades as execution proof.
@@ -151,7 +197,10 @@ export async function doctorLocal(options={}){
   return {target:spec.proxy,method:'orgOf',binding:'reviewed-registry'};
  });
  const estimate=await probe(async()=>{const n=quantity(await pinned.call('eth_estimateGas',[contractTx,'latest']));need(n>0n&&n<=MAX_LOCAL_GAS,'invalid-response');return n.toString();});
- const [genesisNumeric,genesisEarliest,finalized]=await Promise.all([genesisEvidence(rpc,'0x0'),genesisEvidence(rpc,'earliest'),finalizedEvidence(rpc,status)]);
+ const [genesisNumeric,genesisEarliest,finalized]=local?
+  [identity.genesisStatus==='verified'?{status:'available',value:{number:'0',hash:m.genesisHash}}:{status:'state-unavailable',anchorVerified:true},
+   {status:'not-attempted'}, {status:'available',value:{...blockView(identity.finalized,Number(BigInt(Math.floor(Date.now()/1000))-quantity(identity.finalized.timestamp))),fresh:true}}]:
+  await Promise.all([genesisEvidence(rpc,'0x0'),genesisEvidence(rpc,'earliest'),finalizedEvidence(rpc,status)]);
  // Feature-detect an actually dependent, synthetic two-block sequence.
  // Fixed temporary code stores calldata word 42 in the first call and
  // reads slot 0 in the second. Both calls are local, zero-value; the
@@ -171,23 +220,49 @@ export async function doctorLocal(options={}){
   need(value.every(b=>quantity(b.calls[0].status)===1n&&same(b.calls[0].returnData,word)),'batch-probe-failed');
   return {synthetic:true,probeCalls:2,dependentStateVerified:true,note:'Synthetic two-block state carryover; not a real block, Poa receipt or authorization'};
  });
- try{await assertSameHead(rpc,head);}catch(e){return {...base,...failure(e),ready:false,capabilities:details};}
+ let recovery,actorBindings,historyPrefix;
+ if(local){
+  // Read only a known finalized block and its ordered receipts. Do not send a
+  // transaction to manufacture evidence or imply earlier history is retained.
+  recovery=await probe(async()=>{
+   const f=identity.finalized,n=quantity(f.number);
+   const block=await rpc.call('eth_getBlockByNumber',[f.number,true]);
+   need(block&&quantity(block.number)===n&&same(block.hash,f.hash)&&Array.isArray(block.transactions)&&block.transactions.length<=4096,'history-unavailable');
+   const receipts=await rpc.call('eth_getBlockReceipts',[f.number]);
+   need(Array.isArray(receipts)&&receipts.length===block.transactions.length,'history-unavailable');
+   const seen=new Set();let gas=0n;
+   for(let i=0;i<block.transactions.length;i++){
+    const t=block.transactions[i],r=receipts[i];need(t&&r&&hash(t.hash)&&!seen.has(t.hash.toLowerCase())&&same(t.hash,r.transactionHash)&&[t,r].every(x=>same(x.blockHash,f.hash)&&quantity(x.blockNumber)===n&&quantity(x.transactionIndex)===BigInt(i)),'history-inconsistent');
+    seen.add(t.hash.toLowerCase());const used=quantity(r.cumulativeGasUsed);need(used>=gas&&quantity(r.gasUsed)===used-gas,'history-inconsistent');gas=used;
+   }
+   need(quantity(block.gasUsed)===gas,'history-inconsistent');
+   const verified=await rpc.header(f.number);need(same(verified.hash,f.hash)&&same(verified.stateRoot,f.stateRoot),'head-changed');
+   return {blockNumber:n.toString(),blockHash:f.hash,transactions:receipts.length,nonempty:receipts.length>0,historyHorizon:full?'operator-node-retention-dependent':'maximum-256-blocks-client-history-may-be-narrower',scope:'one-finalized-block-not-full-run-recovery'};
+  });
+  actorBindings=snapshot?await probe(async()=>{for(const a of snapshot.cp.config.actors)await projectProof(pinned,m,a.id);return {actors:snapshot.cp.config.actors.map(a=>a.id),scope:'reviewed-static-module-and-present-actor-proof'};}):{status:'not-attempted-no-state'};
+  historyPrefix=snapshot?await probe(async()=>{need(!snapshot.evidence.pending,'uncertain-live-action');await prefixProof(rpc,m,snapshot.cp,snapshot.evidence,head,pinned);return {records:snapshot.evidence.records.length,scope:'recorded-prefix-only'};}):{status:'not-attempted-no-state'};
+ }
+ try{await assertSameHead(rpc,head);if(snapshot)need(digest(readSimulationState(dir,m))===digest(snapshot),'snapshot-changed');}catch(e){return {...outBase,...failure(e),ready:false,...(local?{scope,relay,launchReady:false,launchBlockers:[codeOf(e)]}:{}),capabilities:details};}
  const ready=contract.status==='available'&&estimate.status==='available'&&genesisNumeric.status!=='genesis-mismatch'&&genesisEarliest.status!=='genesis-mismatch';
- return {...base,status:ready?'ready':'limited',ready,block:blockView(head,ageSeconds),capabilities:{...details,contractRead:contract,estimate,batch,genesisNumeric,genesisEarliest,finalized},authentication:'Daemon verifies proofs using operator-reviewed client/checkpoint; loopback alone is not independent authentication',pendingNonce:'not-authoritative-for-external-submissions',indexDiscovery:'unavailable-local-only'};
+ const capabilities={...details,contractRead:contract,estimate,batch,genesisNumeric,genesisEarliest,finalized,...(local?{recovery,actorBindings,historyPrefix}:{} )};
+ const blockers=local?[...Object.entries({contractRead:contract,estimate,recovery,actorBindings,historyPrefix}).filter(([,p])=>p?.status!=='available').map(([k,p])=>k+':'+p.status),'relay-not-tested-read-only','launch-signing-funding-and-complete-setup-not-verified']:undefined;
+ return {...outBase,status:ready?'ready':'limited',ready,block:blockView(head,ageSeconds),capabilities,...(local?{scope,...identityView(identity,m),relay,launchReady:false,launchBlockers:blockers}:{}),authentication:full?'Trust explicitly approved operator-owned full node; not independent consensus verification':'Daemon verifies proofs using operator-reviewed client/checkpoint; loopback alone is not independent authentication',pendingNonce:'not-authoritative-for-external-submissions',indexDiscovery:'unavailable-local-only'};
 }
-export async function localRead({kind,address,...options}){
+export async function localRead({kind,address,manifestFile,...options}){
+ let m;
  try{
   need(['balance','code','nonce','head'].includes(kind));
   need(kind==='head'?address===undefined:isAddr(address));
-  const rpc=new LocalGnosisRpc(options), {head,ageSeconds}=await authenticateHead(rpc), pinned=atHead(rpc,head);
+  if(manifestFile){m=privateJson(path.resolve(manifestFile));need(localManifest(m),'manifest-v2-required');}
+  const rpc=makeReadRpc(m,options), {head,ageSeconds,identity}=await authenticated(rpc,m), pinned=pinnedFor(rpc,head,m);
   let result=blockView(head,ageSeconds);
   if(kind!=='head'){const method={balance:'eth_getBalance',code:'eth_getCode',nonce:'eth_getTransactionCount'}[kind];const raw=await pinned.call(method,[address,'latest']);
    // Routine code reads report its digest, not arbitrary bytecode data.
    result=kind==='code'?{codeHash:keccak256(raw),hasCode:raw!=='0x'}:quantity(raw).toString();
   }
   await assertSameHead(rpc,head);
-  return {...base,status:'ok',kind,...(kind==='head'?{}:{address}),result,block:blockView(head,ageSeconds),...(kind==='nonce'?{pendingNonce:'unknown'}:{})};
- }catch(e){return {...base,...failure(e),kind:['balance','code','nonce','head'].includes(kind)?kind:null};}
+  return {...baseFor(m),...identityView(identity,m),...(localManifest(m)?{scope:'transport-identity-only-not-launch-authorization'}:{}),status:'ok',kind,...(kind==='head'?{}:{address}),result,block:blockView(head,ageSeconds),...(kind==='nonce'?{pendingNonce:'unknown'}:{})};
+ }catch(e){return {...baseFor(m),...failure(e),kind:['balance','code','nonce','head'].includes(kind)?kind:null};}
 }
 // Complete public intent mode is deliberately NOT the graph live gate:
 // no journal/receipt-derived target IDs or governance result are asserted.
@@ -224,9 +299,9 @@ function completeUnsigned(m,actor,input){
 }
 // Pure simulation of exact typed action against a captured authenticated
 // head. Production and offline fixtures use the same binding checks.
-async function simulatePrepared({rpc,head,ageSeconds,m,cp,evidence,event,candidateKind,completeIntent}){
- const graph=completeIntent===undefined,action=graph?event.data.action:{kind:completeIntent.kind,actor:completeIntent.actor,project:null}, actor=action.actor, pinned=atHead(rpc,head);
- const output={...base,actor,actorAddress:m.actors[actor].address,action:action.kind,project:action.project,orgId:m.orgId,candidateKind,...(!graph?{history:'unverified-no-receipt-prefix',policy:'typed-reviewed-module-shape-only'}:{}),block:blockView(head,ageSeconds),pendingNonce:'unknown-no-resend-authority',limits:{clientMaxGas:MAX_LOCAL_GAS.toString(),maxTxGas:m.limits.maxTxGas,voteExecuteGas:m.limits.voteExecuteGas,maxFeePerGasWei:m.limits.maxFeePerGasWei,maxPriorityFeePerGasWei:m.limits.maxPriorityFeePerGasWei,maxActorGasWei:m.limits.maxActorGasWei,maxTotalGasWei:m.limits.maxTotalGasWei}};
+async function simulatePrepared({rpc,head,ageSeconds,identity,m,cp,evidence,event,candidateKind,completeIntent}){
+ const graph=completeIntent===undefined,action=graph?event.data.action:{kind:completeIntent.kind,actor:completeIntent.actor,project:null}, actor=action.actor, pinned=pinnedFor(rpc,head,m);
+ const output={...baseFor(m),...identityView(identity,m),actor,actorAddress:m.actors[actor].address,action:action.kind,project:action.project,orgId:m.orgId,candidateKind,...(!graph?{history:'unverified-no-receipt-prefix',policy:'typed-reviewed-module-shape-only'}:{}),block:blockView(head,ageSeconds),pendingNonce:'unknown-no-resend-authority',limits:{clientMaxGas:MAX_LOCAL_GAS.toString(),maxTxGas:m.limits.maxTxGas,voteExecuteGas:m.limits.voteExecuteGas,maxFeePerGasWei:m.limits.maxFeePerGasWei,maxPriorityFeePerGasWei:m.limits.maxPriorityFeePerGasWei,maxActorGasWei:m.limits.maxActorGasWei,maxTotalGasWei:m.limits.maxTotalGasWei}};
  try{
   let proposalCount;
   try{({proposalCount}=await projectProof(pinned,m,actor));}catch(e){if(e instanceof LocalRpcError)throw e;throw new LocalRpcError('binding-mismatch');}
@@ -234,7 +309,7 @@ async function simulatePrepared({rpc,head,ageSeconds,m,cp,evidence,event,candida
   if(graph){
    need(proposalCount.eq(m.bootstrapFinalizations.length+evidence.records.filter(x=>x.kind==='project.propose').length),'unconfirmed-prefix');
    // No journal-derived IDs from an unchecked/pruned receipt prefix.
-   try{await verifyLivePrefix(pinned,m,cp,evidence,Date.now()+90_000);}catch(e){if(e instanceof LocalRpcError&&e.code!=='state-unavailable')throw e;throw new LocalRpcError('history-unavailable');}
+   await prefixProof(rpc,m,cp,evidence,head,pinned);
    built=await buildReviewedUnsigned(pinned,m,cp,evidence,event);
   }else built={tx:completeIntent.tx};
   if(built.skip||built.wait){await assertSameHead(rpc,head);return {...output,status:built.skip?'no-transaction':'waiting-for-vote-close',...(built.wait?{earliest:built.earliest}:{})};}
@@ -273,23 +348,23 @@ export async function simulateGraphAction({m,cp,evidence,actor,input,...options}
   validateLiveManifest(m,cp);
   validateEvidence(evidence,cp,m);
   const candidate=graphCandidate(cp,evidence,actor,input);
-  const rpc=new LocalGnosisRpc(options);
-  const auth=await authenticateHead(rpc);
-  const genesisNumeric=await genesisEvidence(rpc,'0x0');
+  const rpc=makeReadRpc(m,options);
+  const auth=await authenticated(rpc,m);
+  const genesisNumeric=localManifest(m)?{status:auth.identity.genesisStatus}:await genesisEvidence(rpc,'0x0');
   need(genesisNumeric.status!=='genesis-mismatch','genesis-mismatch');
   const out=await simulatePrepared({rpc,...auth,m,cp:candidate.cp,evidence,event:candidate.event,candidateKind:candidate.kind});
-  return {...out,genesisNumeric,historyNote:'Bootstrap receipts and pending nonces remain subject to unchanged separate live HTTPS checks'};
- }catch(e){return {...base,...failure(e),actor:typeof actor==='string'&&/^[a-z][a-z0-9_]{2,31}$/.test(actor)?actor:null};}
+  return {...out,genesisNumeric,historyNote:localManifest(m)?'Unsigned only; no signer authorization, reservation or pending nonce guarantee.':'Bootstrap receipts and pending nonces remain subject to unchanged separate live HTTPS checks'};
+ }catch(e){return {...baseFor(m),...failure(e),actor:typeof actor==='string'&&/^[a-z][a-z0-9_]{2,31}$/.test(actor)?actor:null};}
 }
 async function simulateExplicitIntent({m,cp,evidence,actor,input,...options}){
  try{
   validateLiveManifest(m,cp);validateEvidence(evidence,cp,m);
   const complete=completeUnsigned(m,actor,input);
-  const rpc=new LocalGnosisRpc(options),auth=await authenticateHead(rpc),genesisNumeric=await genesisEvidence(rpc,'0x0');
+  const rpc=makeReadRpc(m,options),auth=await authenticated(rpc,m),genesisNumeric=localManifest(m)?{status:auth.identity.genesisStatus}:await genesisEvidence(rpc,'0x0');
   need(genesisNumeric.status!=='genesis-mismatch','genesis-mismatch');
   const out=await simulatePrepared({rpc,...auth,m,cp,evidence,candidateKind:'complete-unsigned-intent',completeIntent:{...complete,actor}});
   return {...out,genesisNumeric,historyNote:'No historical receipt prefix, journal decision or current pending nonce verified. Never acceptable as live gate.'};
- }catch(e){return {...base,...failure(e),history:'unverified-no-receipt-prefix'};}
+ }catch(e){return {...baseFor(m),...failure(e),history:'unverified-no-receipt-prefix'};}
 }
 export async function simulateLocalFile({dir,manifestFile,actionFile,actor,intentOnly=false,...options}){
  try{
@@ -305,8 +380,8 @@ export async function simulateLocalFile({dir,manifestFile,actionFile,actor,inten
 
 export function nextLocalFile({dir,manifestFile,actor,rpc,env=process.env}){
  try{
-  localPolicy({rpc,env});
   const m=privateJson(path.resolve(manifestFile));
+  boundPolicy(m,{rpc,env});
   const {cp,evidence}=readSimulationState(dir,m);
   validateLiveManifest(m,cp);validateEvidence(evidence,cp,m);
   need(!evidence.pending,'uncertain-live-action');
@@ -316,6 +391,6 @@ export function nextLocalFile({dir,manifestFile,actor,rpc,env=process.env}){
   need(recorded||!state.pending,'uncertain-inference');
   const action=recorded?.data.action??nextAction(cp.config,state);
   need(action&&action.actor===actor,'wrong-next-action');
-  return {...base,status:'ok',actor,action,candidate:recorded?{version:1,eventHash:recorded.hash}:{version:1,action,result:action.needsInference?null:{}},note:'Local scheduler view only; null result requires actual typed decision input. No inference or chain check.'};
+  return {...baseFor(m),status:'ok',actor,action,candidate:recorded?{version:1,eventHash:recorded.hash}:{version:1,action,result:action.needsInference?null:{}},note:'Local scheduler view only; null result requires actual typed decision input. No inference or chain check.'};
  }catch(e){return {...base,...failure(e)};}
 }

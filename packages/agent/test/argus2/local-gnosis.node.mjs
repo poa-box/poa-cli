@@ -47,7 +47,8 @@ const I=new Interface([
 ]);
 const localProxy=(beacon)=>proxyTemplate.replace('0'.repeat(64),'0'.repeat(24)+beacon.slice(2));
 const now=Math.floor(Date.now()/1000);
-const HEAD={number:'0x1000',hash:hash(600),stateRoot:hash(601),timestamp:hex(now),baseFeePerGas:'0x3b9aca00'};
+const globalFixtureHead={number:'0x1000',hash:hash(600),stateRoot:hash(601),timestamp:hex(now),baseFeePerGas:'0x3b9aca00'};
+const HEAD=globalFixtureHead;
 const TYPES={authority:'MembershipAuthority',taskManager:'TaskManager',voting:'HybridVoting',directVoting:'DirectDemocracyVoting',executor:'Executor',token:'ParticipationToken'};
 function write(file,obj){fs.writeFileSync(file,JSON.stringify(obj),{mode:0o600});}
 function command(args,env){
@@ -58,7 +59,11 @@ function command(args,env){
   child.on('close',code=>{clearTimeout(timer);resolve({code,stdout,stderr});});
  });
 }
-async function fixture(t,first=0){
+async function fixture(t,first=0,transportMode){
+ // A fresh immutable header per fixture, not a wall-clock timestamp shared
+ // by every sequential test in this file. Slow parallel CI must not turn
+ // an otherwise healthy local fixture into a stale production head.
+ const HEAD={...globalFixtureHead,timestamp:hex(Math.floor(Date.now()/1000))};
  const base=fs.mkdtempSync(path.join(os.tmpdir(),'argus-local-rpc-fixture-'));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
  const identities=PERSONAS.slice(0,3).map(([id,persona],i)=>({id,persona,address:addr(300+i)}));
  identities.push(...identities.splice(0,first));
@@ -93,14 +98,19 @@ async function fixture(t,first=0){
    assert(!/send|sign|unlock|evm_|anvil_/.test(q.method));
    const p=q.params;
    if(q.method==='eth_chainId')return result(mode.wrongChain?'0x1':'0x64');
-   if(q.method==='web3_clientVersion')return result('Nethermind/v2.4.0-preview+c753f37f/fixture-linux-x64');
+   if(q.method==='web3_clientVersion')return result(transportMode==='local-full'?'OwnerFull/fixture': 'Nethermind/v2.4.0-preview+c753f37f/fixture-linux-x64');
    if(q.method==='eth_syncing')return result(mode.stale?{}:false);
    if(q.method==='net_peerCount')return result('0x2');
    if(q.method==='net_listening')return result(true);
    if(q.method==='eth_getHeaderByNumber'){
     calls++;return result(mode.reorg&&calls>1?{...HEAD,hash:hash(602)}:HEAD);
    }
-   if(q.method==='eth_getBlockByNumber')return err(-32001,'History not retained');
+   if(q.method==='eth_getBlockByNumber'){
+    if(transportMode&&p[0]===HEAD.number)return result({...HEAD,gasUsed:'0x0',transactions:[]});
+    if(transportMode==='local-full'&&p[0]==='0x0')return result({number:'0x0',hash:release.genesisHash,stateRoot:hash(700),timestamp:'0x1'});
+    return err(-32001,'History not retained');
+   }
+   if(q.method==='eth_getBlockReceipts'&&transportMode)return result(mode.badRecovery?[{}]:[]);
    if(q.method==='eth_simulateV1'){
     if(!mode.batchSupported)return err(-32601,'Unsupported');
     const blocks=p[0].blockStateCalls;
@@ -158,6 +168,11 @@ async function fixture(t,first=0){
  });
  await new Promise((r,j)=>{server.on('error',j);server.listen(0,'127.0.0.1',r);}); t.after(()=>{server.closeAllConnections();server.close();});
  const url='http://127.0.0.1:'+server.address().port, manifestFile=path.join(base,'manifest.json'),actionFile=path.join(base,'action.json');
+ if(transportMode){
+  m.version=2;m.rpc=url;
+  m.bootstrapFinalizations=m.bootstrapFinalizations.map(x=>({...x,blockNumber:'4090',transactionIndex:'0'}));
+  m.transport=transportMode==='local-light'?{mode:transportMode,clientRevision:'c753f37f95c889beeb88b770d5cc2b0a714bda1f',checkpointRoot:hash(999),anchor:{number:String(BigInt(HEAD.number)),hash:HEAD.hash,stateRoot:HEAD.stateRoot,timestamp:String(BigInt(HEAD.timestamp)),provenance:'operator-independent:fixture-anchor'}}:{mode:transportMode,provenance:'operator-owned:fixture-node'};
+ }
  write(manifestFile,m);
  const a=nextAction(config,replay(cp)),req=buildRequest(config,replay(cp),a),result=(await new FixtureProvider().generate(req)).result;
  write(actionFile,{version:1,action:a,result});
@@ -305,5 +320,67 @@ test('local-only shell guard refuses every ordinary live CLI entry before state 
  for(const cmd of ['prepare','check','check-profiles','run']){
   const r=await command(['--require',guard,live,cmd,'--state',f.dir,...(cmd==='prepare'?['--seed',f.manifestFile,'--out',path.join(f.dir,'new.json')]:['--manifest',f.manifestFile])],{...f.env,POP_LOCAL_ONLY:'1'});
   assert.equal(r.code,1);assert(!r.stdout.includes('FORBIDDEN STATE READ'));assert.equal(f.list.length,0);
+ }
+});
+
+for(const mode of ['local-light','local-full'])test('v2 '+mode+' actual keyless manifest simulation, doctor, no fallback or writes',async t=>{
+ const f=await fixture(t,mode==='local-full'?1:0,mode),before=fs.readFileSync(path.join(f.dir,'checkpoint.json'));
+ const env={...f.env};delete env.POP_GNOSIS_RPC; // manifest alone selects endpoint
+ const cmd=(argv,overrides={})=>command(['--require',f.guard,f.script,...argv],{...env,...overrides});
+ const next=await cmd(['argus2','next','--local-only','--json','--actor',f.a.actor,'--state',f.dir,'--manifest',f.manifestFile]);
+ assert.equal(next.code,0,next.stdout+next.stderr);assert.equal(JSON.parse(next.stdout).transportMode,mode);assert.equal(f.list.length,0);
+ const sim=await cmd(f.argv);assert.equal(sim.code,0,sim.stdout+sim.stderr);const r=JSON.parse(sim.stdout);
+ assert.equal(r.status,'simulated');assert.equal(r.transportMode,mode);assert.equal(r.chainIdentity.mode,mode);
+ assert.equal(r.chainIdentity.genesis,mode==='local-light'?'unavailable-anchor-verified':'verified');
+ assert.equal(r.block.hash,HEAD.hash);assert.equal(r.chainIdentity.finalized.hash,HEAD.hash);
+ const q=f.list.find(x=>x.method==='eth_estimateGas'),call=f.list.find(x=>x.method==='eth_call'&&x.params[0].data===q.params[0].data);
+ assert.deepEqual(call.params,q.params);assert.deepEqual(q.params[1],{blockHash:HEAD.hash,requireCanonical:true});
+ // Actual compiled pop route, no exported endpoint necessary; each public
+ // fact is bound to the same manifest and remains non-authorizing.
+ const compiled=fileURLToPath(new URL('../../../../dist/index.js',import.meta.url));
+ for(const kind of ['head','balance','code','nonce']){
+  const args=['rpc','read','--manifest',f.manifestFile,'--local-only','--json','--kind',kind,...(kind==='head'?[]:['--address',r.actorAddress])];
+  const got=await command([compiled,...args],env);assert.equal(got.code,0,got.stdout+got.stderr);const x=JSON.parse(got.stdout);
+  assert.equal(x.transportMode,mode);assert.equal(x.block.hash,HEAD.hash);assert.equal(x.scope,'transport-identity-only-not-launch-authorization');assert.equal(x.writeAuthorized,false);
+  if(kind==='nonce')assert.equal(x.pendingNonce,'unknown');
+  if(kind==='balance')assert.equal(x.result,'1000000000000000000');
+  if(kind==='code')assert.equal(x.result.hasCode,false);
+ }
+ const beforeBlockedRead=f.list.length;
+ const badRead=await cmd(['rpc','read','--manifest',f.manifestFile,'--local-only','--kind','head','--rpc','http://127.0.0.1:1']);
+ assert.equal(badRead.code,1);assert.equal(JSON.parse(badRead.stdout).status,'conflicting-endpoint');assert.equal(f.list.length,beforeBlockedRead);
+ const doctor=await cmd(['rpc','doctor','--local-only','--json','--manifest',f.manifestFile,'--state',f.dir]);
+ assert.equal(doctor.code,0,doctor.stdout+doctor.stderr);const d=JSON.parse(doctor.stdout);
+ assert.equal(d.status,'ready');assert.equal(d.scope.checkpointBinding,'verified');assert.equal(d.capabilities.recovery.status,'available');assert.equal(d.capabilities.recovery.value.nonempty,false);
+ assert.equal(d.capabilities.actorBindings.status,'available');assert.equal(d.capabilities.historyPrefix.status,'available');
+ assert.equal(d.relay.sendProbe,false);assert.equal(d.launchReady,false);assert(d.launchBlockers.includes('relay-not-tested-read-only'));
+ assert.equal(d.capabilities.status.status,mode==='local-full'?'not-applicable-full-node':'available');
+ if(mode==='local-full'){
+  // Root compiled CLI with its own early sanitizer; a v2 endpoint can be
+  // selected solely from the reviewed manifest and never the profile.
+  const entry=fileURLToPath(new URL('../../../../dist/index.js',import.meta.url));
+  const pop=await command([entry,'rpc','doctor','--manifest',f.manifestFile,'--local-only','--json'],env);
+  assert.equal(pop.code,0,pop.stdout+pop.stderr);const x=JSON.parse(pop.stdout);
+  assert.equal(x.scope.checkpointBinding,'not-checked-no-state');assert.equal(x.capabilities.actorBindings.status,'not-attempted-no-state');
+  assert.equal(x.relay.sendProbe,false);assert.equal(x.launchReady,false);
+  f.mode.badRecovery=true;
+  const limited=await cmd(['rpc','doctor','--local-only','--json','--manifest',f.manifestFile]);
+  assert.equal(limited.code,0,limited.stdout+limited.stderr);const y=JSON.parse(limited.stdout);
+  assert.equal(y.capabilities.recovery.status,'history-unavailable');assert(y.launchBlockers.includes('recovery:history-unavailable'));
+  assert.equal(y.launchReady,false);delete f.mode.badRecovery;
+ }
+ const intent={version:1,intent:{kind:'task.claim',from:r.actorAddress,to:f.m.modules.taskManager.proxy,data:I.encodeFunctionData('claimTask',[4]),value:'0x0'}};
+ write(f.actionFile,intent);
+ const completed=await cmd([...f.argv,'--intent-only']);assert.equal(completed.code,0,completed.stdout+completed.stderr);
+ assert.equal(JSON.parse(completed.stdout).status,'simulated-intent');assert.equal(JSON.parse(completed.stdout).history,'unverified-no-receipt-prefix');
+ const old=f.list.length;
+ for(const [args,overrides] of [[f.argv.concat('--intent-only','--rpc','http://127.0.0.1:1'),{}],[f.argv.concat('--intent-only'),{POP_GNOSIS_RPC:'http://127.0.0.1:1'}],[f.argv.concat('--intent-only'),{POP_RPC_URL:'https://must-never-contact.example/'}]]){
+  const blocked=await cmd(args,overrides);assert.equal(blocked.code,1);assert.equal(JSON.parse(blocked.stdout).status,'conflicting-endpoint',blocked.stdout+blocked.stderr);
+ }
+ assert.equal(f.list.length,old);assert.equal(f.mode.error,undefined);assert.deepEqual(fs.readFileSync(path.join(f.dir,'checkpoint.json')),before);
+ assert.deepEqual(fs.readdirSync(f.dir),['checkpoint.json']);assert(!f.list.some(x=>/send|sign|unlock/.test(x.method)));
+ if(mode==='local-light'){
+  f.m.transport.anchor.hash=hash(888);write(f.manifestFile,f.m);
+  const bad=await cmd([...f.argv,'--intent-only']);assert.equal(bad.code,1);assert.equal(JSON.parse(bad.stdout).status,'reviewed-anchor-mismatch',bad.stdout+bad.stderr);
  }
 });

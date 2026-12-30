@@ -6,7 +6,7 @@ Read-only local Gnosis light-client commands
 
 ## pop rpc doctor
 
-Read-only local Gnosis light-client capability and freshness check
+Read-only local Gnosis capability and freshness check
 
 ```text
 pop rpc doctor [flags]
@@ -15,6 +15,8 @@ pop rpc doctor [flags]
 | Flag | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `--local-only` | boolean | yes | - | Require isolated loopback Gnosis reads; no public fallback |
+| `--manifest` | string | no | - | Optional reviewed v2 local manifest JSON |
+| `--state` | string | no | - | Optional checkpoint directory (requires manifest) |
 
 ## pop rpc read
 
@@ -28,5 +30,6 @@ pop rpc read [flags]
 | --- | --- | --- | --- | --- |
 | `--kind` | string | yes | - | Read operation (choices: `head`, `balance`, `code`, `nonce`) |
 | `--local-only` | boolean | yes | - | Require isolated loopback Gnosis reads; no public fallback |
+| `--manifest` | string | no | - | Optional reviewed v2 local manifest JSON |
 
 _Global flags: --org, --chain, --rpc, --json, --address, --private-key, --dry-run, --yes, --verbose, --quiet, --preflight (see [index.md](index.md))_
