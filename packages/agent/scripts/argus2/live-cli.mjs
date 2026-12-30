@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import path from 'node:path';
 import fs from 'node:fs';
 import { loadState,readJson,isStopped } from './state.mjs';
-import { checkLiveScope,runLiveCooperative } from './live-transport.mjs';
+import { checkLiveScope,checkLiveProfiles,runLiveCooperative } from './live-transport.mjs';
 import { selectLiveProvider } from './live-provider.mjs';
 import { prepareLiveManifest } from './live-prepare.mjs';
 import { manifestApproval,validateLiveManifest } from './live-scope.mjs';
@@ -12,13 +12,17 @@ import { manifestApproval,validateLiveManifest } from './live-scope.mjs';
 const help=`Experimental Argus II operator-only bounded Gnosis research transport
   prepare --state DIR --seed FILE --out NEW_MANIFEST
   check --state DIR --manifest FILE
+  check-profiles --state DIR --manifest FILE
   run --state DIR --manifest FILE --execute-reviewed DIGEST --endpoint URL --model NAME [--provider local-http|remote-http] [--steps 1..32] [--follow-minutes 1..720]
     remote-http also needs --allow-external-inference [--token-limit-field max_completion_tokens|max_tokens]
 
 prepare captures the read-only on-chain scope to a private new candidate file.
 Observed code hashes are NOT independent proof of a reviewed source build.
 check is read-only: verifies chain, exact contract code, static beacons, org,
-authority and fee/award scope. It never opens a profile or signs. An owner MUST
+authority and fee/award scope. It never opens a profile or signs.
+check-profiles separately verifies local keys, custody paths and submission
+journals in isolated workers: no RPC, sign, inference, or state writes.
+An owner MUST
 independently review the deployment/code hashes and manifest before using run.
 run is disabled without the exact reviewed chain digest and explicit model.
 Hosted inference independently requires per-invocation external data/cost
@@ -44,7 +48,7 @@ async function main(argv){
   const fd=fs.openSync(out,'wx',0o600);try{fs.writeFileSync(fd,JSON.stringify(manifest,null,2)+'\n');fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
   console.log(JSON.stringify({status:'candidate-not-authorized',approval,check},null,2));return;
  }
- if(!['check','run'].includes(cmd)||!values.manifest||values.seed||values.out)throw new Error('Use check/run with explicit --state and --manifest');
+ if(!['check','check-profiles','run'].includes(cmd)||!values.manifest||values.seed||values.out)throw new Error('Use check/check-profiles/run with explicit --state and --manifest');
  const m=readJson(path.resolve(values.manifest));
  if(cmd==='check'){
   if(Object.keys(values).some(k=>!['state','manifest'].includes(k)))throw new Error('check accepts only state and manifest');
@@ -55,10 +59,17 @@ async function main(argv){
   console.log(JSON.stringify(publicResult,null,2));if(result.status!=='read-only-verified')process.exitCode=1;
   return;
  }
+ if(cmd==='check-profiles'){
+  if(Object.keys(values).some(k=>!['state','manifest'].includes(k)))throw new Error('check-profiles accepts only state and manifest');
+  const result=await checkLiveProfiles(dir,m);
+  console.log(JSON.stringify(result,null,2));if(result.status!=='local-profiles-verified')process.exitCode=1;
+  return;
+ }
+ if(['1','true'].includes(String(process.env.POP_READONLY).toLowerCase()))throw new Error('Read-only environment cannot run live research');
  if(values['execute-reviewed']!==manifestApproval(m)||!values.endpoint||!values.model)throw new Error('Review exact digest, explicit model and endpoint before any execution');
  // The coordinator/model process must not carry inherited wallet selection
  // or a founder key. Only the private signer loads the exact actor profile.
- if(Object.hasOwn(process.env,'POP_PRIVATE_KEY')||Object.hasOwn(process.env,'POP_ENV_FILE'))throw new Error('Clear inherited wallet key and profile environment before live run');
+ if(['POP_PRIVATE_KEY','POP_ENV_FILE','POP_PROFILE_FILE'].some(k=>Object.hasOwn(process.env,k)))throw new Error('Clear inherited wallet key and profile environment before live run');
  validateLiveManifest(m,loadState(dir));const steps=values.steps===undefined?8:Number(values.steps);
  if(!Number.isSafeInteger(steps)||steps<1||steps>32)throw new Error('Steps must be 1–32');
  const provider=selectLiveProvider(values);

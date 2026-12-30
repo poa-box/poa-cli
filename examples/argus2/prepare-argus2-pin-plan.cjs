@@ -325,4 +325,4 @@ function readPublicInput(file){
 if(require.main===module){
  (async()=>{must(process.argv.length===4,'Usage: node prepare-argus2-pin-plan.cjs --check-static-release <new-report.json> OR <public-input.json> <new-unsigned-plan.json>');const plan=process.argv[2]==='--check-static-release'?await checkStaticRelease():await prepare(readPublicInput(process.argv[2]));fs.writeFileSync(process.argv[3],JSON.stringify(plan,(_,x)=>typeof x==='bigint'?x.toString():x,2)+'\n',{flag:'wx',mode:0o600});console.log('Unsigned plan prepared; no signing, pinning, voting or transaction performed.');})().catch(e=>{console.error('Refused:',e.message);process.exitCode=1});
 }
-module.exports={validateInput,collect,makePlan,prepare,checkStaticRelease,collectStaticRelease,requireStaticReleaseEvidence,makeRPC,manifest,staticManifest,encode,decode,types,staticTypes,beaconSlot,countersSlot,permKey,abi};
+module.exports={validateInput,collect,makePlan,prepare,checkStaticRelease,readTwoFinalized,collectStaticRelease,requireStaticReleaseEvidence,makeRPC,manifest,staticManifest,encode,decode,types,staticTypes,beaconSlot,countersSlot,permKey,abi};

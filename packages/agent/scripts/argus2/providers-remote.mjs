@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { request as httpsRequest, Agent } from 'node:https';
 import { validateResult, validateUsage } from './cooperative.mjs';
+import { validateChatRequest,validateChatResponse } from './owner-chat-contract.mjs';
 
 const DECISION_BYTES = 65_536;
 const MODELS_BYTES = 1_048_576;
@@ -126,12 +127,19 @@ export class RemoteHttpProvider {
       note:'Model listed; no inference request made. Data handling, limits and credits remain operator-verified.'};
   }
   async generate(request,{signal}={}) {
-    if(!signal || typeof signal.addEventListener!=='function')throw new Error('Provider calls require a bounded abort signal');
-    if(signal.aborted)throw new DOMException('Aborted','AbortError');
     if(request?.action?.needsInference!==true || !ACTIONS.has(request.action.kind) || typeof request.system!=='string'||typeof request.input!=='string'||
         request.system.length+request.input.length>14_000||!Number.isSafeInteger(request.maxOutputTokens)||
         request.maxOutputTokens<64||request.maxOutputTokens>1800)
       throw new Error('Invalid bounded inference request');
+    return this.#decision(request,signal,parsed=>validateResult(request.action,parsed));
+  }
+  async chat(request,{signal}={}) {
+    validateChatRequest(request);
+    return this.#decision(request,signal,validateChatResponse);
+  }
+  async #decision(request,signal,validate) {
+    if(!signal || typeof signal.addEventListener!=='function')throw new Error('Provider calls require a bounded abort signal');
+    if(signal.aborted)throw new DOMException('Aborted','AbortError');
     const body=JSON.stringify({
       model:this.#model, messages:[{role:'system',content:request.system},{role:'user',content:request.input}],
       [this.#tokenLimitField]:request.maxOutputTokens,stream:false,store:false,n:1,response_format:{type:'json_object'}
@@ -150,7 +158,7 @@ export class RemoteHttpProvider {
     try {parsed=JSON.parse(message.content);}
     catch {throw new Error('Remote provider decision must be a JSON object');}
     if(JSON.stringify(parsed).includes(this.#key))throw new Error('Remote provider returned unsafe content');
-    const result=validateResult(request.action,parsed);
+    const result=validate(parsed);
     // Hosted consumption must be verifiable against the requested token
     // ceiling before accepting a decision. An unreported/failed attempt
     // remains accrued as unknown usage in the runner; never count it as zero.

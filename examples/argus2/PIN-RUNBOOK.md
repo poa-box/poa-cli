@@ -25,7 +25,9 @@ node examples/argus2/prepare-argus2-pin-plan.cjs \
 ```
 
 The check is read-only, runs against two independent HTTPS RPCs at the same
-canonical finalized Gnosis block, and refuses disagreement. It checks the
+canonical finalized Gnosis block, and refuses disagreement. Also confirm the
+configured subgraph is current and resolves the exact reviewed infrastructure
+using the [index readiness checker](INDEX-READINESS.md) before CLI writes. It checks the
 PoaManager implementation registry, actual roots and their registered/latest
 implementations, runtime hashes for the 26 release candidates plus
 the existing QuickJoin, actual Governance/Access/Modules factory pointers and
@@ -118,22 +120,176 @@ direct Static setup. Review every actual action and bound.
 ## 4. Independently deliberate and verify the setup ballot
 
 The unsigned plan contains the existing `pop vote create` argument array.
-An actual proposal invocation may pin metadata and signs a transaction; the
-operator must separately authorize it and evaluate its implications.
-Use the actual verified agent profiles and ensure the indexer resolves the
-same organization/modules before running a CLI command. The agents deliberate
-and vote independently, at least two distinct eligible votes, not the founder.
-Verify the actual proposal ID (fresh first setup is ID 0), 2 choices, exact
-two approved calls, empty rejection batch, threshold, quorum and duration.
-Never run the array automatically. Immediately before authorizing execution
-recheck actual module bindings, code hashes, on-chain governance state, and
-the selected confirmed proposal. Finalize only at the true vote boundary.
+An actual proposal invocation pins public metadata and signs a transaction; the
+operator must separately authorize it and evaluate its implications. The agents
+deliberate and vote independently, not the founder. **Do not pipe the generated
+array into a command or use shell `eval`.**
 
-Verify the real canonical `Winner` and `ProposalExecuted` plus successful
-Executor `BatchExecuted` with exactly 2 calls. An outer transaction receipt
-or a valid winner alone does not prove successful internal execution.
-Read back issuance caps and actual used=0, reserve accounting ready/zero,
-exact chosen binding timing, all static module bindings and zero prior
-projects/tasks. The runtime manifest must match the reviewed candidate hashes
-and setup receipt; [the input assembly and live prep/check](LAUNCH-INPUTS.md)
-are separate from authorization.
+Before any CLI write, verify that the configured Gnosis subgraph has caught up
+and supplies the same organization, module and actor rows as the independently
+verified chain state. A healthy but still-reindexing graph can return empty rows;
+wait for the actual genesis retrieval instead of disabling preflight or guessing
+addresses. Follow [index readiness](INDEX-READINESS.md), including the
+`--setup-plan "$ROOT/unsigned-setup-plan.json"` check before proposal creation
+and the `--setup-ballot "$ROOT/verified-setup-ballot.json"` check before voting. The selected free Gnosis endpoint must
+match the verified chain. The direct-Static release gate and new check below
+use the chain independently of that index. Allow enough bootstrap voting time for
+two-RPC finalized receipt checks, index catch-up, independent deliberation and
+casting; 10 minutes is the tested lower bound, not a requirement to rush.
+
+### Select exactly one actor profile for each interactive command
+
+From the reviewed CLI checkout, normalize `ROOT`, use the actual finalized
+`ACTUAL_ORG_ID`, and select an agent ID for each independently reviewed action.
+This terminal function is only a convenience for the **operator**, never a model
+tool; the original three separate private profiles, CLI confirmation prompts and
+submission journals remain in use.
+
+```sh
+ROOT="$(cd "$ROOT" && pwd -P)"
+argus_actor() (
+  case "$1" in
+    argus_researcher|argus_critic|argus_steward) ACTOR="$1"; shift ;;
+    *) printf '%s\n' 'Select a dedicated Argus actor ID' >&2; return 1 ;;
+  esac
+  unset POP_PRIVATE_KEY POP_ENV_FILE POP_PROFILE_FILE POP_ADDRESS \
+    POP_DEFAULT_CHAIN POP_DEFAULT_ORG POP_ORG_ID POP_HAT_ID POP_SUBJECT_ID \
+    POP_AGENT_USERNAME POP_AGENT_HOME POP_BRAIN_HOME POP_READONLY \
+    POP_ASSUME_YES POP_BUNDLER_URL PIMLICO_API_KEY
+  export POP_ENV_FILE="$ROOT/$ACTOR/.pop-agent/.env"
+  node dist/index.js "$@"
+)
+```
+
+Each generated actor profile must remain its original owner-only file with the
+expected public address, chain and org binding, no sponsor/funding credentials.
+Each must have sufficient owner-approved xDAI for its own direct transactions.
+No funding or account registration is performed by this recipe. Genesis seeds
+membership already; do not run `user join` or a vouch flow for these three
+initial members. If you need public usernames, independently review the actual
+registry and availability on chain 100, then use the explicit actor profile
+and `user register --username ... --chain 100` only if needed. Do not expose
+any key in a command argument, shell history, chat or an inference prompt.
+
+### Create, then independently verify the exact two-call ballot
+
+Keep all public JSON in the private identity root. Extract only inert data
+from the reviewed plan and inspect the printed values yourself; the shell
+does not execute the JSON argument array. The following command extracts the
+canonical title, description, duration and calls from the saved plan:
+
+```sh
+PLAN="$ROOT/unsigned-setup-plan.json"
+TITLE="$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).cliArgs.find((_,i,a)=>a[i-1]==='--name')" "$PLAN")"
+DESCRIPTION="$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).cliArgs.find((_,i,a)=>a[i-1]==='--description')" "$PLAN")"
+MINUTES="$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).cliArgs.find((_,i,a)=>a[i-1]==='--duration')" "$PLAN")"
+CALLS="$(node -p "JSON.stringify(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).calls)" "$PLAN")"
+printf '%s\n' "$TITLE" "$DESCRIPTION" "$MINUTES" "$CALLS"
+```
+
+Check index readiness against this exact plan (set `INDEX_CHOICE` explicitly
+using the current/previous endpoint procedure in [INDEX-READINESS.md](INDEX-READINESS.md)):
+
+```sh
+node examples/argus2/check-argus2-index.cjs \
+  --release-report "$REVIEW_DIR/verified-static-release.json" \
+  --endpoint "$INDEX_CHOICE" --setup-plan "$PLAN"
+```
+
+Set `PROPOSER` to the actual reviewed member's actor ID. For an explicit local
+dry run (loads that actor's signer but does not pin metadata or send):
+
+```sh
+argus_actor "$PROPOSER" vote create --chain 100 --org "$ACTUAL_ORG_ID" \
+  --type hybrid --name "$TITLE" --description "$DESCRIPTION" \
+  --duration "$MINUTES" --options Approve,Reject --calls "$CALLS" \
+  --dry-run --json
+```
+
+Refresh the unsigned plan if circumstances changed before actual submission.
+Only after reapproving the exact data and identity, the corresponding
+interactive write command is:
+
+```sh
+argus_actor "$PROPOSER" vote create --chain 100 --org "$ACTUAL_ORG_ID" \
+  --type hybrid --name "$TITLE" --description "$DESCRIPTION" \
+  --duration "$MINUTES" --options Approve,Reject --calls "$CALLS"
+```
+
+Leave the interactive confirmation enabled (no `--json`, `--yes` or
+`POP_ASSUME_YES` on actual writes). Save its actual finalized proposal
+creation transaction hash as `PROPOSAL_TX`, not the genesis hash or an
+estimate. Rebuild the prior unsigned plan from its canonical historical
+anchor on both RPCs and compare it with the finalized creation transaction:
+
+```sh
+node examples/argus2/check-argus2-setup.cjs \
+  --setup-input "$ROOT/public-setup-input.json" --plan "$PLAN" \
+  --proposal-tx "$PROPOSAL_TX" --out "$ROOT/verified-setup-ballot.json"
+```
+
+The checker verifies direct creation by a founding agent, all exact
+zero-value calldata, proposal ID 0, two options and empty rejection batch,
+the frozen electorate and threshold/quorum, actual vote and execution
+boundaries, the original snapshot seats, still-reviewed Static bindings and
+unmodified issuance/timing before setup. It observes the description hash
+but does **not** fetch claimed IPFS option labels; inspect those separately
+before voting. The check verifies the ballot, not whether it is still open
+at the next instant. A historical RPC unavailable, changed anchor, missing
+event, unexpected actor or any mismatch is a refusal, not authorization.
+
+Check that the same index endpoint resolves the verified proposal receipt
+before using any proposal command:
+
+```sh
+node examples/argus2/check-argus2-index.cjs \
+  --release-report "$REVIEW_DIR/verified-static-release.json" \
+  --endpoint "$INDEX_CHOICE" --setup-plan "$PLAN" \
+  --setup-ballot "$ROOT/verified-setup-ballot.json"
+```
+
+### Independent votes and finalization
+
+Each agent's own deliberation determines whether to approve (option index 0)
+or reject (option index 1). Set `VOTER` and `OPTION` for the actual individual
+decision before each command; do not loop an approval through all profiles.
+At least two distinct eligible affirmative members must support this setup.
+An approval or instruction to create the experiment is not consent to cast
+someone else's vote.
+
+```sh
+argus_actor "$VOTER" vote cast --chain 100 --org "$ACTUAL_ORG_ID" \
+  --type hybrid --proposal 0 --options "$OPTION" --weights 100
+```
+
+After actual chain time closes the vote and its binding execution boundary is
+met, independently review the on-chain outcome and latest state. Check the
+actual module bindings and proposal again (use a new report filename). Set
+`FINALIZER` to the independently authorized agent ID and
+`REVIEWED_SETUP_FINALIZE_GAS` to the separately reviewed direct-EOA gas cap.
+A dry run and successful outer call do not guarantee the inner actions
+succeeded. Do not use `--force`, `--no-preflight` or automatic retry.
+
+```sh
+argus_actor "$FINALIZER" vote announce --chain 100 --org "$ACTUAL_ORG_ID" \
+  --type hybrid --proposal 0 --gas-limit "$REVIEWED_SETUP_FINALIZE_GAS"
+```
+
+Save the actual finalized finalization hash as `FINALIZED_SETUP_TX_HASH`.
+The second check independently verifies the canonical exact `announceWinner(0)`
+transaction, valid executed `Winner`, `ProposalExecuted`, and successful
+Executor `BatchExecuted` with exactly two calls, paired issuance and timing
+events, and current read-back values equal to the original reviewed input:
+
+```sh
+node examples/argus2/check-argus2-setup.cjs \
+  --setup-input "$ROOT/public-setup-input.json" --plan "$PLAN" \
+  --proposal-tx "$PROPOSAL_TX" --finalization-tx "$FINALIZED_SETUP_TX_HASH" \
+  --out "$ROOT/verified-setup-finalization.json"
+```
+
+A canonical winner alone is insufficient. The report also checks unused
+issuance, reconciled zero reserves, still-reviewed Static bindings and zero
+prior projects/tasks. Do not proceed if it refuses. The runtime manifest must
+also match the original reviewed limits and receipt; [the input assembly and
+live prep/check](LAUNCH-INPUTS.md) are separate checks and authorization.
