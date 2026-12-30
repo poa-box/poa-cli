@@ -5367,6 +5367,124 @@
       }
     },
     {
+      "name": "rpc doctor",
+      "kind": "command",
+      "description": "Read-only local Gnosis light-client capability and freshness check",
+      "readOnly": true,
+      "broadcasts": false,
+      "destructive": false,
+      "sideEffects": [],
+      "positionals": [],
+      "options": {
+        "local-only": {
+          "type": "boolean",
+          "description": "Require isolated loopback Gnosis reads; no public fallback",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "rpc read",
+      "kind": "command",
+      "description": "Read one pinned local public account fact (no index or signer)",
+      "readOnly": true,
+      "broadcasts": false,
+      "destructive": false,
+      "sideEffects": [],
+      "positionals": [],
+      "options": {
+        "kind": {
+          "type": "string",
+          "description": "Read operation",
+          "choices": [
+            "head",
+            "balance",
+            "code",
+            "nonce"
+          ],
+          "required": true
+        },
+        "local-only": {
+          "type": "boolean",
+          "description": "Require isolated loopback Gnosis reads; no public fallback",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "argus2 next",
+      "kind": "command",
+      "description": "Read the next typed graph action without model or network calls",
+      "readOnly": true,
+      "broadcasts": false,
+      "destructive": false,
+      "sideEffects": [],
+      "positionals": [],
+      "options": {
+        "actor": {
+          "type": "string",
+          "description": "Exact public graph member ID",
+          "required": true
+        },
+        "local-only": {
+          "type": "boolean",
+          "description": "Require isolated loopback Gnosis reads; no public fallback",
+          "required": true
+        },
+        "manifest": {
+          "type": "string",
+          "description": "Reviewed manifest JSON (read only)",
+          "required": true
+        },
+        "state": {
+          "type": "string",
+          "description": "Owner-only runtime checkpoint directory",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "argus2 simulate",
+      "kind": "command",
+      "description": "Simulate the exact next typed Argus II graph action on pinned local state",
+      "readOnly": true,
+      "broadcasts": false,
+      "destructive": false,
+      "sideEffects": [],
+      "positionals": [],
+      "options": {
+        "action": {
+          "type": "string",
+          "description": "Typed next action or complete reviewed intent JSON",
+          "required": true
+        },
+        "actor": {
+          "type": "string",
+          "description": "Exact public graph member ID",
+          "required": true
+        },
+        "intent-only": {
+          "type": "boolean",
+          "description": "Complete zero-value module calldata simulation; history/policy unverified, never live approval"
+        },
+        "local-only": {
+          "type": "boolean",
+          "description": "Require isolated loopback Gnosis reads; no public fallback",
+          "required": true
+        },
+        "manifest": {
+          "type": "string",
+          "description": "Reviewed manifest JSON (read only)",
+          "required": true
+        },
+        "state": {
+          "type": "string",
+          "description": "Owner-only runtime checkpoint directory",
+          "required": true
+        }
+      }
+    },
+    {
       "name": "mcp serve",
       "kind": "command",
       "description": "Serve the CLI as an MCP (Model Context Protocol) stdio server",

@@ -127,16 +127,25 @@ export async function verifyLivePrefix(rpc,m,cp,e,deadline){
  assert(canonical&&eq(canonical.hash,tip.hash),'Receipt verification snapshot reorged');
 }
 
-export async function derivePending(rpc,m,cp,e,event,deadline){
+// Shared typed unsigned construction: no reservation, profile or signer access.
+export async function buildReviewedUnsigned(rpc,m,cp,e,event){
  const p=protocolManifest(m),built=await buildProtocolAction(rpc,p,cp,e,event,{advanceClock:false,titleForEvent:fixedResearchTitle});
  if(built.skip||built.wait)return built;
  if(event.data.action.kind==='project.propose')assert(asNum(built.expectedProjectId)===BigInt(e.records.filter(r=>r.kind==='vote.execute'&&r.approved).length),'Unexpected existing project or ID sequence');
  assert(built.tx.value==='0x0'&&eq(built.tx.from,m.actors[event.data.action.actor].address)&&Object.values(p.modules).some(x=>eq(x,built.tx.to)),'Only exact zero-value module calls are allowed');
- const sim=await rpc.call('eth_call',[built.tx,'latest']);
+ return built;
+}
+export function verifyVoteSimulation(event,built,sim){
  if(event.data.action.kind==='vote.execute'){
   const [winner,valid]=V.decodeFunctionResult('announceWinner',sim);
   assert((valid&&winner.eq(0))===built.expectedApprove,'Actual vote disagrees with journal; no execution');
  }
+}
+export async function derivePending(rpc,m,cp,e,event,deadline){
+ const built=await buildReviewedUnsigned(rpc,m,cp,e,event);
+ if(built.skip||built.wait)return built;
+ const sim=await rpc.call('eth_call',[built.tx,'latest']);
+ verifyVoteSimulation(event,built,sim);
  const tip=await rpc.call('eth_getBlockByNumber',['latest',false]);
  const base=asNum(tip.baseFeePerGas),fee=qty(m.limits.maxFeePerGasWei),priority=qty(m.limits.maxPriorityFeePerGasWei);
  assert(base+priority<=fee,'Approved fee ceiling currently insufficient');

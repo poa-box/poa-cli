@@ -31,6 +31,7 @@ import { registerMcpCommands } from '../../src/commands/mcp/serve';
 import { initHandler } from '../../src/commands/init';
 import { registerCashoutCommands } from '../../src/commands/cashout';
 import { registerExecutionCommands } from '../../src/commands/execution';
+import { registerRpcCommands, registerArgus2Commands } from '../../src/commands/local-gnosis';
 
 export interface OptSpec {
   name: string;
@@ -104,6 +105,8 @@ const DOMAINS: Array<{ domain: string; description: string; register: (y: any) =
   { domain: 'config', description: 'View and validate configuration', register: registerConfigCommands },
   { domain: 'cashout', description: 'EOA cash-out discovery and explicit recovery', register: registerCashoutCommands },
   { domain: 'execution', description: 'Inspect and recover exact transaction submissions', register: registerExecutionCommands },
+  { domain: 'rpc', description: 'Read-only local Gnosis light-client commands', register: registerRpcCommands },
+  { domain: 'argus2', description: 'Read-only exact Argus II graph simulation', register: registerArgus2Commands },
   { domain: 'mcp', description: 'Serve the CLI as an MCP server for AI integrations', register: registerMcpCommands },
 ];
 

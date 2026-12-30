@@ -47,9 +47,9 @@ export async function checkLiveProfiles(dir,m,{test=false,deadline=Date.now()+30
  }));
  return {status:results.every(x=>x.status==='ready')?'local-profiles-verified':'local-profiles-blocked',actors:results};
 }
-export function makeLiveTransport(m,{approveManifest,explicitExecute=false,test=false}={}){
+export function makeLiveTransport(m,{approveManifest,explicitExecute=false,test=false,localPreview=false}={}){
  assert(explicitExecute===true&&approveManifest===manifestApproval(m),'Explicit owner execution and exact reviewed manifest digest required');
- if(!test)assert(!['1','true'].includes(String(process.env.POP_READONLY).toLowerCase()),'Read-only environment cannot run live research');
+ if(!test)assert(!['1','true'].includes(String(process.env.POP_READONLY).toLowerCase())&&!['1','true'].includes(String(process.env.POP_LOCAL_ONLY).toLowerCase()),'Read-only environment cannot run live research');
  let profilesChecked=false;
  return {kind:test?'bounded-local-signed':'bounded-live',async syncPrefix(dir,{maxActions=1,deadline=Infinity,coordinatorToken}={}){
   assert(Number.isSafeInteger(maxActions)&&maxActions>=1&&maxActions<=32,'Invalid sync action limit');
@@ -62,7 +62,8 @@ export function makeLiveTransport(m,{approveManifest,explicitExecute=false,test=
    // action. If a state file was already used for local rehearsal, refuse.
    if(!fs.existsSync(path.join(dir,EVIDENCE)))persistEvidence(dir,e);
    const events=applied(cp);
-   const finish=(status,reason)=>({status,reason,evidence:e});
+   let localPreviewResult;
+   const finish=(status,reason)=>({status,reason,evidence:e,...(localPreviewResult?{localPreview:localPreviewResult}:{})});
    const reconcile=async()=>{
     e=loadEvidence(dir,cp,m);
     if(!e.pending?.computedHash)return false;
@@ -104,6 +105,17 @@ export function makeLiveTransport(m,{approveManifest,explicitExecute=false,test=
      assert(e.records.length<m.limits.maxActions,'Approved action cap exhausted');
      // Every event is deterministic policy output, not externally supplied
      // arbitrary calldata. Every transaction gets separate scope validation.
+     if(localPreview){
+      // Optional extra READ-ONLY gate for the actual typed task loop. It is
+      // not a transport replacement: the original HTTPS gate, estimate,
+      // reservation, signer and receipt checks below remain unchanged.
+      // No fallback to public RPC from the LOCAL invocation itself.
+      const {simulateGraphAction}=await import('./local-gnosis-simulate.mjs');
+      const preview=await simulateGraphAction({m,cp,evidence:e,actor:event.data.action.actor,input:{version:1,eventHash:event.hash},deadline:bound});
+      localPreviewResult={status:preview.status,actor:event.data.action.actor,...(preview.block?{block:preview.block}:{})};
+      if(preview.status==='waiting-for-vote-close')return {...finish('blocked','awaiting-real-vote-close'),earliest:preview.earliest};
+      if(!['simulated','no-transaction'].includes(preview.status))return finish('blocked','local-preview-blocked');
+     }
      const pending=await derivePending(rpc,m,cp,e,event,bound);
      if(pending.wait)return {...finish('blocked','awaiting-real-vote-close'),earliest:pending.earliest};
      if(pending.skip){

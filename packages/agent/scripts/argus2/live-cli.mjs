@@ -13,7 +13,7 @@ const help=`Experimental Argus II operator-only bounded Gnosis research transpor
   prepare --state DIR --seed FILE --out NEW_MANIFEST
   check --state DIR --manifest FILE
   check-profiles --state DIR --manifest FILE
-  run --state DIR --manifest FILE --execute-reviewed DIGEST --endpoint URL --model NAME [--provider local-http|remote-http] [--steps 1..32] [--follow-minutes 1..720]
+  run --state DIR --manifest FILE --execute-reviewed DIGEST --endpoint URL --model NAME [--provider local-http|remote-http] [--steps 1..32] [--follow-minutes 1..720] [--local-preview]
     remote-http also needs --allow-external-inference [--token-limit-field max_completion_tokens|max_tokens]
 
 prepare captures the read-only on-chain scope to a private new candidate file.
@@ -25,6 +25,9 @@ journals in isolated workers: no RPC, sign, inference, or state writes.
 An owner MUST
 independently review the deployment/code hashes and manifest before using run.
 run is disabled without the exact reviewed chain digest and explicit model.
+--local-preview adds a read-only exact local simulation before EACH live
+transaction. It never replaces the separately verified live HTTPS gates.
+An unavailable or failed local preview blocks that action.
 Hosted inference independently requires per-invocation external data/cost
 consent and the dedicated ARGUS_PROVIDER_API_KEY. No real API purchase or
 credential search is performed; the owner supplies donated compute.
@@ -38,7 +41,10 @@ No work is scheduled outside that invocation.
 `;
 async function main(argv){
  if(!argv.length||['help','--help'].includes(argv[0])){console.log(help);return;}
- const cmd=argv[0],{values}=parseArgs({args:argv.slice(1),strict:true,allowPositionals:false,options:{state:{type:'string'},seed:{type:'string'},out:{type:'string'},manifest:{type:'string'},'execute-reviewed':{type:'string'},endpoint:{type:'string'},model:{type:'string'},steps:{type:'string'},'follow-minutes':{type:'string'},provider:{type:'string'},'allow-external-inference':{type:'boolean'},'token-limit-field':{type:'string'}}});
+ // Explicit local-only mode is incompatible with all ordinary live actions,
+ // including read-only HTTPS preparation/check and private profile probes.
+ if(['1','true'].includes(String(process.env.POP_LOCAL_ONLY).toLowerCase()))throw new Error('Local-only environment cannot enter live transport');
+ const cmd=argv[0],{values}=parseArgs({args:argv.slice(1),strict:true,allowPositionals:false,options:{state:{type:'string'},seed:{type:'string'},out:{type:'string'},manifest:{type:'string'},'execute-reviewed':{type:'string'},endpoint:{type:'string'},model:{type:'string'},steps:{type:'string'},'follow-minutes':{type:'string'},provider:{type:'string'},'allow-external-inference':{type:'boolean'},'token-limit-field':{type:'string'},'local-preview':{type:'boolean'}}});
  if(!values.state)throw new Error('Explicit --state required');
  const dir=path.resolve(values.state);
  if(cmd==='prepare'){
@@ -65,21 +71,22 @@ async function main(argv){
   console.log(JSON.stringify(result,null,2));if(result.status!=='local-profiles-verified')process.exitCode=1;
   return;
  }
- if(['1','true'].includes(String(process.env.POP_READONLY).toLowerCase()))throw new Error('Read-only environment cannot run live research');
+ if(['1','true'].includes(String(process.env.POP_READONLY).toLowerCase())||['1','true'].includes(String(process.env.POP_LOCAL_ONLY).toLowerCase()))throw new Error('Read-only environment cannot run live research');
  if(values['execute-reviewed']!==manifestApproval(m)||!values.endpoint||!values.model)throw new Error('Review exact digest, explicit model and endpoint before any execution');
  // The coordinator/model process must not carry inherited wallet selection
  // or a founder key. Only the private signer loads the exact actor profile.
  if(['POP_PRIVATE_KEY','POP_ENV_FILE','POP_PROFILE_FILE'].some(k=>Object.hasOwn(process.env,k)))throw new Error('Clear inherited wallet key and profile environment before live run');
  validateLiveManifest(m,loadState(dir));const steps=values.steps===undefined?8:Number(values.steps);
  if(!Number.isSafeInteger(steps)||steps<1||steps>32)throw new Error('Steps must be 1–32');
+ if(values['local-preview']){const {localPolicy}=await import('./local-gnosis-rpc.mjs');localPolicy();}
  const provider=selectLiveProvider(values);
  const follow=values['follow-minutes']===undefined?null:Number(values['follow-minutes']);
  if(follow!==null&&(!Number.isSafeInteger(follow)||follow<1||follow>720))throw new Error('Follow minutes must be 1–720');
  const ownerDeadline=Math.min(m.limits.expiresAtMs,follow===null?Infinity:Date.now()+follow*60_000);
  let result;
  do{
-  result=await runLiveCooperative(dir,m,provider,{explicitExecute:true,approveManifest:values['execute-reviewed'],steps,ownerDeadline});
-  console.log(JSON.stringify({reason:result.reason,steps:result.steps,confirmed:result.evidence?.records.length,pending:!!result.evidence?.pending},null,2));
+  result=await runLiveCooperative(dir,m,provider,{explicitExecute:true,approveManifest:values['execute-reviewed'],steps,ownerDeadline,localPreview:values['local-preview']===true});
+  console.log(JSON.stringify({reason:result.reason,steps:result.steps,confirmed:result.evidence?.records.length,pending:!!result.evidence?.pending,...(result.localPreview?{localPreview:result.localPreview}:{})},null,2));
   if(follow===null||isStopped(dir)||Date.now()>=ownerDeadline)break;
   // An exact known signed hash can be polled, never a new dispatch while
   // that hash is unresolved. Other uncertainty requires human inspection.

@@ -163,7 +163,7 @@ export function requireDirectSetupReceipt(receipt,mod,proposalId,issuance,timing
  assert(winner.length===1&&winner[0].id.eq(proposalId)&&winner[0].winningIdx.eq(0)&&winner[0].valid&&winner[0].executed&&executed.length===1&&executed[0].id.eq(proposalId)&&executed[0].winningIdx.eq(0)&&executed[0].numCalls.eq(2)&&batch.length===1&&batch[0].proposalId.eq(proposalId)&&batch[0].calls.eq(2),'Direct Static setup did not finalize the approved two-call option');
  assert(caps.length===1&&caps[0].epochCap.eq(issuance.epochCapRaw)&&caps[0].delegatedAwardCap.eq(issuance.delegatedCapRaw)&&times.length===1&&[times[0].minimumVoteMinutes,times[0].reviewDelaySeconds,times[0].executionWindowSeconds].every((x,i)=>Number(x)===Number(timing[i])),'Direct Static setup receipt does not prove the two issuance/timing effects');
 }
-async function proveContract(rpc,spec,tag,executor=null,reviewed=false){
+export async function proveContract(rpc,spec,tag,executor=null,reviewed=false){
  const proxyCode=await code(rpc,spec.proxy,spec.proxyCodeHash,tag);
  const stored=await rpc.call('eth_getStorageAt',[spec.proxy,BEACON_SLOT,tag]);
  assert(isHash(stored)&&eq('0x'+stored.slice(-40),spec.beacon),'Approved EIP-1967 beacon changed');

@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 
+import { dispatchLocalOnly } from './lib/local-only-route';
+dispatchLocalOnly(process.argv.slice(2));
 import { loadEnvFiles } from './lib/env-load';
 
 // Load env before the imports below execute — tsconfig targets CommonJS, so
 // emitted require() order follows import order and this call runs first.
 // Precedence: cwd/.env > ~/.pop/.env > ~/.pop-agent/.env (earlier files win).
 loadEnvFiles();
+// Explicit shell local-only is handled above without loading files; refuse
+// a contradictory local-only value discovered in ordinary dotenv defaults.
+dispatchLocalOnly(process.argv.slice(2));
 import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import { setJsonMode, setQuietMode, setVerbose } from './lib/output';
@@ -31,6 +36,7 @@ import { registerMcpCommands } from './commands/mcp/serve';
 import { initHandler } from './commands/init';
 import { registerCashoutCommands } from './commands/cashout';
 import { registerExecutionCommands } from './commands/execution';
+import { registerRpcCommands, registerArgus2Commands } from './commands/local-gnosis';
 import { applyDefaultOrgFallback } from './lib/default-org';
 
 /**
@@ -113,6 +119,8 @@ async function main() {
     .command('config <action>', 'View and validate configuration', registerConfigCommands)
     .command('cashout <action>', 'EOA cash-out discovery and explicit recovery', registerCashoutCommands)
     .command('execution <action>', 'Inspect and recover exact transaction submissions', registerExecutionCommands)
+    .command('rpc <action>', 'Read-only local Gnosis light-client commands', registerRpcCommands)
+    .command('argus2 <action>', 'Read-only exact Argus II graph simulation', registerArgus2Commands)
     .command('mcp <action>', 'Serve the CLI as an MCP server for AI integrations', registerMcpCommands)
     .command('agent <action>', agentDesc('Agent operations & monitoring'),
       agentPlugin ? agentPlugin.registerAgentCommands : agentUnavailableBuilder(),
@@ -204,7 +212,8 @@ async function main() {
     .epilogue(
       'AI agents: read AGENTS.md (interface choice, safety contract, traps) and the machine-readable '
       + 'command manifest at docs/reference/cli/manifest.json before your first write. '
-      + 'Read-only mode: POP_READONLY=1. Identity reads without a key: --address/POP_ADDRESS.'
+      + 'Read-only mode: POP_READONLY=1. Identity reads without a key: --address/POP_ADDRESS. '
+      + 'Local Gnosis light client: pop rpc --help (requires --local-only; agent package).'
     )
     .help()
     // The real package version — hardcoding it means every published bump
