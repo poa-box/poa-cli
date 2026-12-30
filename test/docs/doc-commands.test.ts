@@ -320,7 +320,9 @@ describe('doc-commands: documented CLI invocations match the command tree', () =
     // 16 human domains — agent and brain moved to @poa-box/agent and are no
     // longer part of this package's documented surface; mcp is the MCP
     // server surface for integrators.
-    expect(tree).toHaveLength(17);
+    expect(tree).toHaveLength(19);
+    expect(domains.get('rpc')?.commands.has('doctor')).toBe(true);
+    expect(domains.get('argus2')?.commands.has('simulate')).toBe(true);
     expect(domains.get('cashout')?.commands.has('recover-failed')).toBe(true);
     expect(domains.get('execution')?.commands.has('recover')).toBe(true);
     expect(domains.has('mcp')).toBe(true);

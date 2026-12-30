@@ -22,6 +22,8 @@ Command reference generated from the yargs command tree. Regenerate with `yarn d
 | `config` | View and validate configuration | 2 | [config.md](config.md) |
 | `cashout` | EOA cash-out discovery and explicit recovery | 6 | [cashout.md](cashout.md) |
 | `execution` | Inspect and recover exact transaction submissions | 2 | [execution.md](execution.md) |
+| `rpc` | Read-only local Gnosis light-client commands | 2 | [rpc.md](rpc.md) |
+| `argus2` | Read-only exact Argus II graph simulation | 2 | [argus2.md](argus2.md) |
 | `mcp` | Serve the CLI as an MCP server for AI integrations | 1 | [mcp.md](mcp.md) |
 
 ## Top-level commands
